@@ -1,14 +1,17 @@
 import { useMemo, useState } from 'react';
-import { Trash2, X } from 'lucide-react';
+import { Calendar, Repeat, Trash2, X } from 'lucide-react';
 import {
   addDays,
   clampCount,
+  createSingleTask,
   createTask,
   formatFrequencyLabel,
   getMaxCountForPeriod,
   getScheduledDates,
+  isSingleTask,
   parseDate,
   toDateString,
+  updateSingleTaskDate,
   updateTaskFrequency,
 } from '../logic';
 import type {
@@ -19,6 +22,7 @@ import type {
   Settings,
   ShiftMode,
   Task,
+  TaskKind,
 } from '../types/domain';
 import { createId } from '../utils/time';
 import { StepperControl } from './StepperControl';
@@ -26,6 +30,10 @@ import { StepperControl } from './StepperControl';
 interface TaskEditorSheetProps {
   /** Existing task when editing; null when creating a new task */
   editingTask: Task | null;
+  /** Optional initial date when creating from Calendar screen */
+  initialDate?: DateString;
+  /** Optional initial kind ('recurring' | 'single') when creating */
+  initialKind?: TaskKind;
   genres: readonly Genre[];
   settings: Settings;
   onSave: (task: Task) => Promise<void>;
@@ -45,11 +53,6 @@ const SHIFT_MODE_OPTIONS: { value: ShiftMode; label: string; desc: string }[] = 
   { value: 'ask', label: '毎回選ぶ', desc: '実行時に2択で確認' },
 ];
 
-const MISSED_MODE_OPTIONS: { value: MissedMode; label: string; desc: string }[] = [
-  { value: 'carry', label: '翌日以降に繰り越す', desc: '次回予定日まで残る' },
-  { value: 'drop', label: 'その日で消える', desc: '未実施は繰り越さない' },
-];
-
 const WEEKDAYS_JA = ['日', '月', '火', '水', '木', '金', '土'] as const;
 
 function formatShortDate(dateStr: DateString): string {
@@ -60,6 +63,8 @@ function formatShortDate(dateStr: DateString): string {
 
 export function TaskEditorSheet({
   editingTask,
+  initialDate,
+  initialKind,
   genres,
   settings,
   onSave,
@@ -68,6 +73,15 @@ export function TaskEditorSheet({
 }: TaskEditorSheetProps) {
   const today = useMemo(() => toDateString(new Date()), []);
   const isEditing = editingTask !== null;
+
+  const [taskKind, setTaskKind] = useState<TaskKind>(
+    editingTask
+      ? isSingleTask(editingTask)
+        ? 'single'
+        : 'recurring'
+      : (initialKind ?? 'recurring'),
+  );
+  const isSingle = taskKind === 'single';
 
   const [name, setName] = useState(editingTask?.name ?? '');
   const [genreId, setGenreId] = useState(
@@ -79,7 +93,7 @@ export function TaskEditorSheet({
   const [periodLength, setPeriodLength] = useState(editingTask?.periodLength ?? 3);
   const [count, setCount] = useState(editingTask?.count ?? 1);
   const [startDate, setStartDate] = useState<DateString>(
-    editingTask?.schedules[0]?.anchorDate ?? today,
+    editingTask?.schedules[0]?.anchorDate ?? initialDate ?? today,
   );
   const [shiftMode, setShiftMode] = useState<ShiftMode>(
     editingTask?.shiftMode ?? settings.defaultShiftMode,
@@ -91,6 +105,15 @@ export function TaskEditorSheet({
   const [submitting, setSubmitting] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
 
+  const missedModeOptions: { value: MissedMode; label: string; desc: string }[] = [
+    {
+      value: 'carry',
+      label: '翌日以降に繰り越す',
+      desc: isSingle ? '完了するまで残る' : '次回予定日まで残る',
+    },
+    { value: 'drop', label: 'その日で消える', desc: '未実施は繰り越さない' },
+  ];
+
   const maxCount = getMaxCountForPeriod(periodLength, periodUnit);
   const effectiveCount = clampCount(count, periodLength, periodUnit);
   const unitSuffix =
@@ -99,6 +122,7 @@ export function TaskEditorSheet({
   const frequencyLabel = formatFrequencyLabel(effectiveCount, periodLength, periodUnit);
 
   const previewDates = useMemo(() => {
+    if (isSingle) return [];
     const previewAnchor = isEditing ? today : startDate;
     const previewTask = createTask({
       id: 'preview',
@@ -116,6 +140,7 @@ export function TaskEditorSheet({
     const endRange = addDays(previewAnchor, Math.min(400, Math.max(45, horizonDays)));
     return getScheduledDates(previewTask, previewAnchor, endRange).slice(0, 4);
   }, [
+    isSingle,
     isEditing,
     today,
     startDate,
@@ -141,7 +166,9 @@ export function TaskEditorSheet({
   const handleSubmit = async () => {
     const trimmed = name.trim();
     if (!trimmed) {
-      setValidationError('タスク名を入力してください。');
+      setValidationError(
+        isSingle ? '予定名を入力してください。' : 'タスク名を入力してください。',
+      );
       return;
     }
     setValidationError(null);
@@ -149,7 +176,29 @@ export function TaskEditorSheet({
 
     try {
       let nextTask: Task;
-      if (editingTask) {
+      if (isSingle) {
+        if (editingTask) {
+          const dateUpdated =
+            editingTask.schedules[0]?.anchorDate !== startDate
+              ? updateSingleTaskDate(editingTask, startDate)
+              : editingTask;
+          nextTask = {
+            ...dateUpdated,
+            kind: 'single',
+            name: trimmed,
+            genreId,
+            missedMode,
+          };
+        } else {
+          nextTask = createSingleTask({
+            id: createId('task'),
+            name: trimmed,
+            genreId,
+            date: startDate,
+            missedMode,
+          });
+        }
+      } else if (editingTask) {
         const frequencyChanged =
           editingTask.count !== effectiveCount ||
           editingTask.periodLength !== periodLength ||
@@ -202,19 +251,25 @@ export function TaskEditorSheet({
     }
   };
 
+  const headerTitle = isEditing
+    ? isSingle
+      ? '予定を編集'
+      : 'タスクを編集'
+    : isSingle
+      ? '新しい予定（単発）'
+      : '新しいタスク';
+
   return (
     <div
       className="fixed inset-0 z-40 flex items-end justify-center bg-teal-950/40 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
-      aria-label={isEditing ? 'タスクを編集' : '新しいタスク'}
+      aria-label={headerTitle}
     >
       <div className="flex max-h-[92dvh] w-full max-w-md flex-col rounded-t-3xl bg-white shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-teal-950/10 px-5 py-4">
-          <h2 className="text-lg font-bold text-teal-950">
-            {isEditing ? 'タスクを編集' : '新しいタスク'}
-          </h2>
+          <h2 className="text-lg font-bold text-teal-950">{headerTitle}</h2>
           <button
             type="button"
             onClick={onClose}
@@ -227,13 +282,51 @@ export function TaskEditorSheet({
 
         {/* Scrollable body */}
         <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5">
-          {/* Task Name */}
+          {/* Kind Toggle (Creation only: Recurring vs Single) */}
+          {!isEditing && (
+            <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-[#f7f6f2] p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setTaskKind('recurring');
+                  setValidationError(null);
+                }}
+                aria-pressed={!isSingle}
+                className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-colors ${
+                  !isSingle
+                    ? 'bg-teal-700 text-white shadow-2xs'
+                    : 'text-[#5c6b66] active:bg-white/70'
+                }`}
+              >
+                <Repeat className="h-4 w-4" />
+                周期タスク
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTaskKind('single');
+                  setValidationError(null);
+                }}
+                aria-pressed={isSingle}
+                className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-colors ${
+                  isSingle
+                    ? 'bg-teal-700 text-white shadow-2xs'
+                    : 'text-[#5c6b66] active:bg-white/70'
+                }`}
+              >
+                <Calendar className="h-4 w-4" />
+                単発の予定
+              </button>
+            </div>
+          )}
+
+          {/* Task / Event Name */}
           <div className="space-y-1.5">
             <label
               htmlFor="task-name-input"
               className="block text-xs font-bold tracking-wide text-[#5c6b66]"
             >
-              タスク名
+              {isSingle ? '予定名' : 'タスク名'}
             </label>
             <input
               id="task-name-input"
@@ -243,7 +336,7 @@ export function TaskEditorSheet({
                 setName(e.target.value);
                 if (validationError) setValidationError(null);
               }}
-              placeholder="例: 洗濯機を回す"
+              placeholder={isSingle ? '例: 歯医者に行く・書類を提出' : '例: 洗濯機を回す'}
               className="min-h-12 w-full rounded-xl border border-teal-900/15 bg-[#f7f6f2] px-4 text-base text-teal-950 placeholder:text-[#8c9b96] focus:border-teal-700 focus:bg-white focus:outline-none"
             />
             {validationError && (
@@ -282,82 +375,97 @@ export function TaskEditorSheet({
             </div>
           </div>
 
-          {/* Frequency: Unit Toggle + N/M Steppers */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold tracking-wide text-[#5c6b66]">
-                頻度
-              </span>
-              <span className="rounded-full bg-teal-50 px-3 py-0.5 text-xs font-bold text-teal-800">
-                {frequencyLabel}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2">
-              {PERIOD_UNIT_OPTIONS.map((opt) => {
-                const selected = opt.value === periodUnit;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => handleUnitChange(opt.value)}
-                    aria-pressed={selected}
-                    className={`min-h-11 rounded-xl border text-sm font-bold transition-colors ${
-                      selected
-                        ? 'border-teal-800 bg-teal-700 text-white shadow-2xs'
-                        : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50'
-                    }`}
-                  >
-                    {opt.label}単位
-                  </button>
-                );
-              })}
-            </div>
-
-            <StepperControl
-              label="期間の長さ"
-              valueDisplay={`${periodLength}${unitSuffix}`}
-              onDecrement={() => handlePeriodLengthChange(periodLength - 1)}
-              onIncrement={() => handlePeriodLengthChange(periodLength + 1)}
-              disableDecrement={periodLength <= 1}
-            />
-
-            <StepperControl
-              label="期間内の回数"
-              sublabel={`1日最大1回（上限 ${maxCount}回）`}
-              valueDisplay={`${effectiveCount}回`}
-              onDecrement={() => setCount(Math.max(1, effectiveCount - 1))}
-              onIncrement={() => setCount(Math.min(maxCount, effectiveCount + 1))}
-              disableDecrement={effectiveCount <= 1}
-              disableIncrement={effectiveCount >= maxCount}
-            />
-
-            {/* Preview */}
-            <div className="rounded-xl bg-teal-50/70 px-3.5 py-2.5 text-xs text-teal-900">
-              <div className="font-semibold">
-                {isEditing ? '頻度変更時の今後の配置イメージ' : '配置イメージ（先頭4回）'}
+          {/* Frequency: Recurring tasks only */}
+          {!isSingle && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold tracking-wide text-[#5c6b66]">
+                  頻度
+                </span>
+                <span className="rounded-full bg-teal-50 px-3 py-0.5 text-xs font-bold text-teal-800">
+                  {frequencyLabel}
+                </span>
               </div>
-              <div className="mt-1 flex flex-wrap gap-1.5">
-                {previewDates.map((d) => (
-                  <span
-                    key={d}
-                    className="rounded-lg bg-white px-2 py-0.5 font-medium text-teal-900 shadow-2xs"
-                  >
-                    {formatShortDate(d)}
-                  </span>
-                ))}
+
+              <div className="grid grid-cols-3 gap-2">
+                {PERIOD_UNIT_OPTIONS.map((opt) => {
+                  const selected = opt.value === periodUnit;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => handleUnitChange(opt.value)}
+                      aria-pressed={selected}
+                      className={`min-h-11 rounded-xl border text-sm font-bold transition-colors ${
+                        selected
+                          ? 'border-teal-800 bg-teal-700 text-white shadow-2xs'
+                          : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50'
+                      }`}
+                    >
+                      {opt.label}単位
+                    </button>
+                  );
+                })}
+              </div>
+
+              <StepperControl
+                label="期間の長さ"
+                valueDisplay={`${periodLength}${unitSuffix}`}
+                onDecrement={() => handlePeriodLengthChange(periodLength - 1)}
+                onIncrement={() => handlePeriodLengthChange(periodLength + 1)}
+                disableDecrement={periodLength <= 1}
+              />
+
+              <StepperControl
+                label="期間内の回数"
+                sublabel={`1日最大1回（上限 ${maxCount}回）`}
+                valueDisplay={`${effectiveCount}回`}
+                onDecrement={() => setCount(Math.max(1, effectiveCount - 1))}
+                onIncrement={() => setCount(Math.min(maxCount, effectiveCount + 1))}
+                disableDecrement={effectiveCount <= 1}
+                disableIncrement={effectiveCount >= maxCount}
+              />
+
+              {/* Preview */}
+              <div className="rounded-xl bg-teal-50/70 px-3.5 py-2.5 text-xs text-teal-900">
+                <div className="font-semibold">
+                  {isEditing ? '頻度変更時の今後の配置イメージ' : '配置イメージ（先頭4回）'}
+                </div>
+                <div className="mt-1 flex flex-wrap gap-1.5">
+                  {previewDates.map((d) => (
+                    <span
+                      key={d}
+                      className="rounded-lg bg-white px-2 py-0.5 font-medium text-teal-900 shadow-2xs"
+                    >
+                      {formatShortDate(d)}
+                    </span>
+                  ))}
+                </div>
               </div>
             </div>
-          </div>
+          )}
 
-          {/* Start Date (Creation only) */}
-          {!isEditing && (
+          {/* Scheduled Date (Single: always editable; Recurring: creation only) */}
+          {(isSingle || !isEditing) && (
             <div className="space-y-2">
-              <div className="text-xs font-bold tracking-wide text-[#5c6b66]">
-                開始日（最初の予定日）
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold tracking-wide text-[#5c6b66]">
+                  {isSingle ? '予定日' : '開始日（最初の予定日）'}
+                </span>
+                <input
+                  type="date"
+                  aria-label={isSingle ? '予定日を直接選択' : '開始日を直接選択'}
+                  value={startDate}
+                  onChange={(e) => {
+                    if (e.target.value) {
+                      setStartDate(e.target.value);
+                    }
+                  }}
+                  className="rounded-lg border border-teal-900/15 bg-[#f7f6f2] px-2.5 py-1 text-xs font-semibold text-teal-950 focus:border-teal-700 focus:bg-white focus:outline-none"
+                />
               </div>
               <StepperControl
-                label="開始日"
+                label={isSingle ? '予定日' : '開始日'}
                 valueDisplay={formatShortDate(startDate)}
                 onDecrement={() => setStartDate((prev) => addDays(prev, -1))}
                 onIncrement={() => setStartDate((prev) => addDays(prev, 1))}
@@ -389,47 +497,49 @@ export function TaskEditorSheet({
             </div>
           )}
 
-          {/* Shift Mode Toggle */}
-          <div className="space-y-2">
-            <div className="text-xs font-bold tracking-wide text-[#5c6b66]">
-              移動・予定外達成したとき
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {SHIFT_MODE_OPTIONS.map((opt) => {
-                const selected = shiftMode === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => setShiftMode(opt.value)}
-                    aria-pressed={selected}
-                    className={`flex min-h-14 flex-col items-center justify-center rounded-xl border px-1.5 py-2 text-center transition-colors ${
-                      selected
-                        ? 'border-teal-800 bg-teal-700 text-white shadow-2xs'
-                        : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50'
-                    }`}
-                  >
-                    <span className="text-xs font-bold">{opt.label}</span>
-                    <span
-                      className={`mt-0.5 text-[10px] leading-tight ${
-                        selected ? 'text-teal-100' : 'text-[#5c6b66]'
+          {/* Shift Mode Toggle: Recurring tasks only */}
+          {!isSingle && (
+            <div className="space-y-2">
+              <div className="text-xs font-bold tracking-wide text-[#5c6b66]">
+                移動・予定外達成したとき
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {SHIFT_MODE_OPTIONS.map((opt) => {
+                  const selected = shiftMode === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setShiftMode(opt.value)}
+                      aria-pressed={selected}
+                      className={`flex min-h-14 flex-col items-center justify-center rounded-xl border px-1.5 py-2 text-center transition-colors ${
+                        selected
+                          ? 'border-teal-800 bg-teal-700 text-white shadow-2xs'
+                          : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50'
                       }`}
                     >
-                      {opt.desc}
-                    </span>
-                  </button>
-                );
-              })}
+                      <span className="text-xs font-bold">{opt.label}</span>
+                      <span
+                        className={`mt-0.5 text-[10px] leading-tight ${
+                          selected ? 'text-teal-100' : 'text-[#5c6b66]'
+                        }`}
+                      >
+                        {opt.desc}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          )}
 
-          {/* Missed Mode Toggle */}
+          {/* Missed Mode Toggle (Both recurring and single) */}
           <div className="space-y-2">
             <div className="text-xs font-bold tracking-wide text-[#5c6b66]">
-              やらなかった日のタスク
+              {isSingle ? 'やらなかった日の予定' : 'やらなかった日のタスク'}
             </div>
             <div className="grid grid-cols-2 gap-2">
-              {MISSED_MODE_OPTIONS.map((opt) => {
+              {missedModeOptions.map((opt) => {
                 const selected = missedMode === opt.value;
                 return (
                   <button
@@ -467,12 +577,14 @@ export function TaskEditorSheet({
                   className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50/70 text-sm font-semibold text-red-700 active:bg-red-100"
                 >
                   <Trash2 className="h-4 w-4" />
-                  このタスクをすべて削除
+                  {isSingle ? 'この予定を削除' : 'このタスクをすべて削除'}
                 </button>
               ) : (
                 <div className="space-y-2.5 rounded-2xl border border-red-200 bg-red-50 p-3.5">
                   <p className="text-xs font-semibold leading-relaxed text-red-800">
-                    「{editingTask.name}」の過去・未来の記録をすべて完全に削除します。よろしいですか？
+                    {isSingle
+                      ? `「${editingTask.name}」の予定を削除します。よろしいですか？`
+                      : `「${editingTask.name}」の過去・未来の記録をすべて完全に削除します。よろしいですか？`}
                   </p>
                   <div className="grid grid-cols-2 gap-2">
                     <button
@@ -488,7 +600,7 @@ export function TaskEditorSheet({
                       onClick={() => void handleConfirmDelete()}
                       className="min-h-11 rounded-xl bg-red-600 text-sm font-bold text-white active:bg-red-700 disabled:opacity-50"
                     >
-                      完全に削除
+                      {isSingle ? '削除する' : '完全に削除'}
                     </button>
                   </div>
                 </div>
@@ -505,7 +617,11 @@ export function TaskEditorSheet({
             onClick={() => void handleSubmit()}
             className="min-h-13 w-full rounded-2xl bg-teal-700 text-base font-bold text-white shadow-sm active:bg-teal-800 disabled:opacity-50"
           >
-            {isEditing ? '変更を保存' : 'このタスクを追加'}
+            {isEditing
+              ? '変更を保存'
+              : isSingle
+                ? 'この予定を追加'
+                : 'このタスクを追加'}
           </button>
         </div>
       </div>

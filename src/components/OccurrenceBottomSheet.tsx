@@ -18,8 +18,9 @@ import {
   completeTaskOnDate,
   deleteFromDateOnward,
   deleteOccurrenceOnce,
-  formatFrequencyLabel,
+  formatTaskScheduleLabel,
   getScheduledDates,
+  isSingleTask,
   moveOccurrenceAndShift,
   moveOccurrenceOnce,
   parseDate,
@@ -59,6 +60,7 @@ export function OccurrenceBottomSheet({
   onClose,
 }: OccurrenceBottomSheetProps) {
   const { task, occurrence } = item;
+  const isSingle = isSingleTask(task);
   const isDone = occurrence.status === 'done';
   const canManipulateSchedule = !occurrence.isUnplannedDone;
 
@@ -93,11 +95,7 @@ export function OccurrenceBottomSheet({
     [task, pickerGrid.rangeStart, pickerGrid.rangeEnd],
   );
 
-  const freqLabel = formatFrequencyLabel(
-    task.count,
-    task.periodLength,
-    task.periodUnit,
-  );
+  const freqLabel = formatTaskScheduleLabel(task);
   const color = genre?.color ?? '#0f766e';
 
   const handleToggleDone = async () => {
@@ -131,7 +129,11 @@ export function OccurrenceBottomSheet({
 
   const handleDeleteAll = async () => {
     await onDeleteTask(task.id);
-    onFeedback(`「${task.name}」をすべて削除しました`);
+    onFeedback(
+      isSingle
+        ? `「${task.name}」の予定を削除しました`
+        : `「${task.name}」をすべて削除しました`,
+    );
     onClose();
   };
 
@@ -147,9 +149,11 @@ export function OccurrenceBottomSheet({
     if (plan.kind === 'execute') {
       await onSaveTask(plan.nextTask);
       onFeedback(
-        plan.mode === 'shift'
-          ? `「${task.name}」を ${formatDateJa(targetDate)} へ移動し、以降もずらしました`
-          : `「${task.name}」のこの回だけ ${formatDateJa(targetDate)} へ移動しました`,
+        isSingle
+          ? `「${task.name}」を ${formatDateJa(targetDate)} へ移動しました`
+          : plan.mode === 'shift'
+            ? `「${task.name}」を ${formatDateJa(targetDate)} へ移動し、以降もずらしました`
+            : `「${task.name}」のこの回だけ ${formatDateJa(targetDate)} へ移動しました`,
       );
       onClose();
       return;
@@ -286,7 +290,7 @@ export function OccurrenceBottomSheet({
                       className="flex min-h-12 items-center justify-center gap-2 rounded-2xl border border-teal-950/12 bg-[#f7f6f2] text-sm font-bold text-teal-950 active:bg-teal-50"
                     >
                       <Pencil className="h-4 w-4 text-teal-700" />
-                      タスクを編集
+                      {isSingle ? '予定を編集' : 'タスクを編集'}
                     </button>
 
                     <button
@@ -310,44 +314,57 @@ export function OccurrenceBottomSheet({
                   )}
                 </div>
 
-                {/* 3-Stage Delete Buttons (Always Visible) */}
+                {/* Delete Buttons (Single: 1-step delete; Recurring: 3-stage delete) */}
                 <div className="space-y-2 border-t border-teal-950/10 pt-3.5">
                   <div className="px-0.5 text-xs font-bold text-[#5c6b66]">削除</div>
 
-                  <div className="grid grid-cols-3 gap-2">
-                    <button
-                      type="button"
-                      disabled={!canManipulateSchedule}
-                      onClick={() => void handleDeleteOnce()}
-                      className="flex min-h-16 flex-col items-center justify-center gap-1 rounded-2xl border border-red-200/80 bg-red-50/50 px-1.5 py-2 text-center text-[11px] font-bold text-red-800 active:bg-red-100 disabled:opacity-40"
-                    >
-                      <XCircle className="h-4 w-4" />
-                      <span className="leading-tight">この日だけ削除</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => void handleDeleteFromDateOnward()}
-                      className="flex min-h-16 flex-col items-center justify-center gap-1 rounded-2xl border border-red-200/80 bg-red-50/75 px-1.5 py-2 text-center text-[11px] font-bold text-red-800 active:bg-red-100"
-                    >
-                      <CalendarOff className="h-4 w-4" />
-                      <span className="leading-tight">この日以降を削除</span>
-                    </button>
-
+                  {isSingle ? (
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteAll(true)}
-                      className="flex min-h-16 flex-col items-center justify-center gap-1 rounded-2xl border border-red-300 bg-red-100/70 px-1.5 py-2 text-center text-[11px] font-bold text-red-900 active:bg-red-200"
+                      className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-red-300 bg-red-50/80 px-3 text-sm font-bold text-red-800 active:bg-red-100"
                     >
                       <Trash2 className="h-4 w-4" />
-                      <span className="leading-tight">すべて削除</span>
+                      この予定を削除
                     </button>
-                  </div>
+                  ) : (
+                    <div className="grid grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        disabled={!canManipulateSchedule}
+                        onClick={() => void handleDeleteOnce()}
+                        className="flex min-h-16 flex-col items-center justify-center gap-1 rounded-2xl border border-red-200/80 bg-red-50/50 px-1.5 py-2 text-center text-[11px] font-bold text-red-800 active:bg-red-100 disabled:opacity-40"
+                      >
+                        <XCircle className="h-4 w-4" />
+                        <span className="leading-tight">この日だけ削除</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteFromDateOnward()}
+                        className="flex min-h-16 flex-col items-center justify-center gap-1 rounded-2xl border border-red-200/80 bg-red-50/75 px-1.5 py-2 text-center text-[11px] font-bold text-red-800 active:bg-red-100"
+                      >
+                        <CalendarOff className="h-4 w-4" />
+                        <span className="leading-tight">この日以降を削除</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteAll(true)}
+                        className="flex min-h-16 flex-col items-center justify-center gap-1 rounded-2xl border border-red-300 bg-red-100/70 px-1.5 py-2 text-center text-[11px] font-bold text-red-900 active:bg-red-200"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                        <span className="leading-tight">すべて削除</span>
+                      </button>
+                    </div>
+                  )}
 
                   {confirmDeleteAll && (
                     <div className="mt-2 space-y-2.5 rounded-2xl border border-red-200 bg-red-50 p-3.5">
                       <p className="text-xs font-semibold leading-relaxed text-red-800">
-                        「{task.name}」の過去・未来の記録を含めて完全に削除します。よろしいですか？
+                        {isSingle
+                          ? `「${task.name}」の予定を削除します。よろしいですか？`
+                          : `「${task.name}」の過去・未来の記録を含めて完全に削除します。よろしいですか？`}
                       </p>
                       <div className="grid grid-cols-2 gap-2">
                         <button
@@ -362,7 +379,7 @@ export function OccurrenceBottomSheet({
                           onClick={() => void handleDeleteAll()}
                           className="min-h-11 rounded-xl bg-red-600 text-xs font-bold text-white active:bg-red-700"
                         >
-                          完全に削除する
+                          {isSingle ? '削除する' : '完全に削除する'}
                         </button>
                       </div>
                     </div>
@@ -464,7 +481,9 @@ export function OccurrenceBottomSheet({
                 </div>
 
                 <p className="px-1 text-[11px] leading-relaxed text-[#5c6b66]">
-                  ● 印はすでにこのタスクの予定がある日です（「この回だけ移動」では重複不可）。
+                  {isSingle
+                    ? '移動先の日付をタップしてください。'
+                    : '● 印はすでにこのタスクの予定がある日です（「この回だけ移動」では重複不可）。'}
                 </p>
               </div>
             )}

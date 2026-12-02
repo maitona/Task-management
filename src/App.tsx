@@ -5,9 +5,9 @@ import { OccurrenceBottomSheet } from './components/OccurrenceBottomSheet';
 import { SettingsScreen } from './components/SettingsScreen';
 import { TaskEditorSheet } from './components/TaskEditorSheet';
 import { TodayScreen } from './components/TodayScreen';
-import type { DayOccurrenceItem } from './logic';
+import { toDateString, type DayOccurrenceItem } from './logic';
 import { useAppData } from './store/AppDataContext';
-import type { Task } from './types/domain';
+import type { DateString, Task, TaskKind } from './types/domain';
 import { formatJapaneseDate } from './utils/pwa';
 
 type TabKey = 'today' | 'calendar' | 'settings';
@@ -22,6 +22,13 @@ export function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('today');
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [editorCreateOptions, setEditorCreateOptions] = useState<{
+    initialDate?: DateString;
+    initialKind?: TaskKind;
+  }>({});
+  const [calendarSelectedDate, setCalendarSelectedDate] = useState<DateString>(() =>
+    toDateString(new Date()),
+  );
   const [selectedOccurrence, setSelectedOccurrence] =
     useState<DayOccurrenceItem | null>(null);
   const [calendarFeedback, setCalendarFeedback] = useState<string | null>(null);
@@ -34,19 +41,25 @@ export function App() {
     [genres],
   );
 
-  const openCreateSheet = () => {
+  const openCreateSheet = (options: {
+    initialDate?: DateString;
+    initialKind?: TaskKind;
+  } = {}) => {
     setEditingTask(null);
+    setEditorCreateOptions(options);
     setEditorOpen(true);
   };
 
   const openEditSheet = (task: Task) => {
     setEditingTask(task);
+    setEditorCreateOptions({});
     setEditorOpen(true);
   };
 
   const closeEditor = () => {
     setEditorOpen(false);
     setEditingTask(null);
+    setEditorCreateOptions({});
   };
 
   return (
@@ -100,6 +113,11 @@ export function App() {
             <CalendarScreen
               tasks={tasks}
               genres={genres}
+              selectedDate={calendarSelectedDate}
+              onSelectedDateChange={setCalendarSelectedDate}
+              onAddSingleForDate={(date) =>
+                openCreateSheet({ initialDate: date, initialKind: 'single' })
+              }
               onSelectOccurrence={(item) => setSelectedOccurrence(item)}
               onSaveTask={saveTask}
               onFeedback={setCalendarFeedback}
@@ -115,8 +133,14 @@ export function App() {
         <div className="pointer-events-none fixed inset-x-0 bottom-24 z-30 mx-auto flex max-w-md justify-end px-4">
           <button
             type="button"
-            onClick={openCreateSheet}
-            aria-label="新しいタスクを追加"
+            onClick={() =>
+              openCreateSheet(
+                activeTab === 'calendar'
+                  ? { initialDate: calendarSelectedDate }
+                  : {},
+              )
+            }
+            aria-label="新しいタスク・予定を追加"
             className="pointer-events-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-teal-700 text-white shadow-lg shadow-teal-950/20 active:scale-95 active:bg-teal-800"
           >
             <Plus className="h-7 w-7" strokeWidth={2.5} />
@@ -166,6 +190,8 @@ export function App() {
       {editorOpen && (
         <TaskEditorSheet
           editingTask={editingTask}
+          initialDate={editorCreateOptions.initialDate}
+          initialKind={editorCreateOptions.initialKind}
           genres={genres}
           settings={settings}
           onSave={saveTask}

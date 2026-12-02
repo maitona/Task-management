@@ -11,9 +11,10 @@ import {
 } from 'lucide-react';
 import {
   completeTaskOnDate,
-  formatFrequencyLabel,
+  formatTaskScheduleLabel,
   getCompletionShiftDecision,
   getTodayTasks,
+  isSingleTask,
   parseDate,
   toDateString,
   uncompleteTaskOnDate,
@@ -81,6 +82,7 @@ export function TodayScreen({
       tasks.filter(
         (task) =>
           !todayTaskIdSet.has(task.id) &&
+          !(isSingleTask(task) && task.doneDates.length > 0) &&
           (task.endDate === null || today < task.endDate),
       ),
     [tasks, todayTaskIdSet, today],
@@ -248,11 +250,7 @@ export function TodayScreen({
           {pendingItems.map((item) => {
             const genre = genreMap.get(item.task.genreId);
             const color = genre?.color ?? '#0f766e';
-            const freq = formatFrequencyLabel(
-              item.task.count,
-              item.task.periodLength,
-              item.task.periodUnit,
-            );
+            const freq = formatTaskScheduleLabel(item.task);
             const isOverdue = item.kind === 'overdue';
 
             return (

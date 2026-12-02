@@ -1,4 +1,5 @@
 import type { DateString, Task } from '../types/domain';
+import { isSingleTask } from './frequency';
 import {
   canMoveOccurrenceAndShift,
   canMoveOccurrenceOnce,
@@ -49,6 +50,18 @@ export function planOccurrenceMove(
   toDate: DateString,
 ): PlannedMoveResult {
   const onceCheck = canMoveOccurrenceOnce(task, fromDate, toDate);
+
+  if (isSingleTask(task)) {
+    if (!onceCheck.ok) {
+      return { kind: 'blocked', message: describeMoveError(onceCheck.reason) };
+    }
+    return {
+      kind: 'execute',
+      mode: 'once',
+      nextTask: moveOccurrenceOnce(task, fromDate, toDate),
+    };
+  }
+
   const shiftCheck = canMoveOccurrenceAndShift(task, fromDate, toDate);
 
   if (task.shiftMode === 'once') {

@@ -1,5 +1,6 @@
 import type { DateString, Settings, Task } from '../types/domain';
 import { addDays } from './dateUtils';
+import { isSingleTask } from './frequency';
 import { getScheduledDates } from './scheduler';
 import { getTodayTasks } from './today';
 
@@ -68,6 +69,9 @@ export function buildNotificationDaysMap(
   const namesByDate = new Map<DateString, string[]>();
 
   for (const task of tasks) {
+    if (isSingleTask(task) && task.doneDates.length > 0) {
+      continue;
+    }
     const doneSet = new Set(task.doneDates);
     const scheduledDates = getScheduledDates(task, futureStart, futureEnd);
 

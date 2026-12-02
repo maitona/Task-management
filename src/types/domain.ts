@@ -3,6 +3,8 @@ export type DateString = string;
 
 export type PeriodUnit = 'day' | 'week' | 'month';
 
+export type TaskKind = 'recurring' | 'single';
+
 export type ShiftMode = 'once' | 'shift' | 'ask';
 
 export type MissedMode = 'carry' | 'drop';
@@ -29,6 +31,8 @@ export interface Task {
   id: string;
   name: string;
   genreId: string;
+  /** 'recurring' (default when omitted) or 'single' (one-time event) */
+  kind?: TaskKind;
   count: number;
   periodLength: number;
   periodUnit: PeriodUnit;

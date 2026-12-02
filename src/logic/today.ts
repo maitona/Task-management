@@ -1,4 +1,5 @@
 import type { DateString, Task, TodayTaskItem } from '../types/domain';
+import { isSingleTask } from './frequency';
 import { getScheduledDates, getTaskStartDate } from './scheduler';
 
 export function formatMissedLabel(consecutiveMissedCount: number): string | null {
@@ -65,6 +66,11 @@ export function getTodayTaskItem(task: Task, today: DateString): TodayTaskItem |
 
   // Case 1: Scheduled today
   if (isScheduledToday) {
+    if (isSingleTask(task) && !isDoneToday && task.doneDates.length > 0) {
+      // Single event was already completed on an earlier date
+      return null;
+    }
+
     const consecutiveMissedCount =
       task.missedMode === 'carry'
         ? countConsecutiveMissedPrior(
@@ -91,11 +97,9 @@ export function getTodayTaskItem(task: Task, today: DateString): TodayTaskItem |
   const isEnded = task.endDate != null && today >= task.endDate;
   if (!isEnded && task.missedMode === 'carry' && pastScheduled.length > 0) {
     const lastPast = pastScheduled[pastScheduled.length - 1];
-    const satisfiedBeforeToday = hasCompletionInInterval(
-      task.doneDates,
-      lastPast,
-      today,
-    );
+    const satisfiedBeforeToday = isSingleTask(task)
+      ? task.doneDates.some((d) => d < today)
+      : hasCompletionInInterval(task.doneDates, lastPast, today);
 
     if (!satisfiedBeforeToday) {
       const priorMissedCount = countConsecutiveMissedPrior(
@@ -113,7 +117,7 @@ export function getTodayTaskItem(task: Task, today: DateString): TodayTaskItem |
         completed: isDoneToday,
         consecutiveMissedCount: priorMissedCount,
         missedLabel: formatMissedLabel(priorMissedCount),
-        requiresShiftChoiceOnComplete: !isDoneToday,
+        requiresShiftChoiceOnComplete: !isDoneToday && !isSingleTask(task),
       };
     }
   }

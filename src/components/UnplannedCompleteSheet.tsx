@@ -1,5 +1,5 @@
 import { CheckCircle2, X } from 'lucide-react';
-import { formatFrequencyLabel } from '../logic';
+import { formatTaskScheduleLabel, isSingleTask, parseDate } from '../logic';
 import type { Genre, ShiftMode, Task } from '../types/domain';
 
 interface UnplannedCompleteSheetProps {
@@ -59,11 +59,15 @@ export function UnplannedCompleteSheet({
             <div className="space-y-2">
               {tasks.map((task) => {
                 const genre = genreMap.get(task.genreId);
-                const freq = formatFrequencyLabel(
-                  task.count,
-                  task.periodLength,
-                  task.periodUnit,
-                );
+                const freq = formatTaskScheduleLabel(task);
+                const isSingle = isSingleTask(task);
+                const singleDate = task.schedules[0]?.anchorDate;
+                const singleDateLabel = singleDate
+                  ? (() => {
+                      const p = parseDate(singleDate);
+                      return `${p.month}/${p.day}予定`;
+                    })()
+                  : null;
                 return (
                   <button
                     key={task.id}
@@ -87,7 +91,12 @@ export function UnplannedCompleteSheet({
                               {genre.name}
                             </span>
                           )}
-                          <span>・{SHIFT_HINT[task.shiftMode]}</span>
+                          <span>
+                            ・
+                            {isSingle
+                              ? (singleDateLabel ?? '単発の予定')
+                              : SHIFT_HINT[task.shiftMode]}
+                          </span>
                         </div>
                       </div>
                     </div>

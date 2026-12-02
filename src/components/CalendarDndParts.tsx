@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import { AlertCircle, Check, GripVertical } from 'lucide-react';
-import { formatFrequencyLabel, type DayOccurrenceItem } from '../logic';
+import { formatTaskScheduleLabel, type DayOccurrenceItem } from '../logic';
 import type { DateString, Genre } from '../types/domain';
 
 export interface CalendarDragData {
@@ -202,11 +202,7 @@ export function DraggableDetailRow({
 }: DraggableDetailRowProps) {
   const { occurrence, task } = item;
   const color = genre?.color ?? '#0f766e';
-  const freqLabel = formatFrequencyLabel(
-    task.count,
-    task.periodLength,
-    task.periodUnit,
-  );
+  const freqLabel = formatTaskScheduleLabel(task);
   const canDrag = !occurrence.isUnplannedDone;
 
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({

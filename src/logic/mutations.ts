@@ -7,7 +7,7 @@ import type {
   Task,
 } from '../types/domain';
 import { addDays, minDate, uniqueSortedDates } from './dateUtils';
-import { clampCount, clampPeriodLength } from './frequency';
+import { clampCount, clampPeriodLength, isSingleTask } from './frequency';
 import { isDateScheduled } from './scheduler';
 
 export interface CreateTaskInput {
@@ -30,6 +30,7 @@ export function createTask(input: CreateTaskInput): Task {
     id: input.id,
     name: input.name,
     genreId: input.genreId,
+    kind: 'recurring',
     count,
     periodLength,
     periodUnit: input.periodUnit,
@@ -49,6 +50,64 @@ export function createTask(input: CreateTaskInput): Task {
     doneDates: [],
     shiftMode: input.shiftMode,
     missedMode: input.missedMode,
+  };
+}
+
+export interface CreateSingleTaskInput {
+  id: string;
+  name: string;
+  genreId: string;
+  date: DateString;
+  missedMode: MissedMode;
+}
+
+/** Creates a one-time (non-recurring) scheduled event on a specific date. */
+export function createSingleTask(input: CreateSingleTaskInput): Task {
+  return {
+    id: input.id,
+    name: input.name,
+    genreId: input.genreId,
+    kind: 'single',
+    count: 1,
+    periodLength: 1,
+    periodUnit: 'day',
+    schedules: [
+      {
+        anchorDate: input.date,
+        activeFrom: input.date,
+        activeUntil: input.date,
+        count: 1,
+        periodLength: 1,
+        periodUnit: 'day',
+      },
+    ],
+    endDate: null,
+    skipDates: [],
+    moves: [],
+    doneDates: [],
+    shiftMode: 'once',
+    missedMode: input.missedMode,
+  };
+}
+
+/** Updates the scheduled date of a single (one-time) task directly. */
+export function updateSingleTaskDate(task: Task, nextDate: DateString): Task {
+  return {
+    ...task,
+    kind: 'single',
+    schedules: [
+      {
+        anchorDate: nextDate,
+        activeFrom: nextDate,
+        activeUntil: nextDate,
+        count: 1,
+        periodLength: 1,
+        periodUnit: 'day',
+      },
+    ],
+    endDate: null,
+    skipDates: [],
+    moves: [],
   };
 }
 
@@ -179,6 +238,10 @@ export function moveOccurrenceOnce(
     throw new Error(`Cannot move occurrence from ${fromDate} to ${toDate}: ${check.reason}`);
   }
 
+  if (isSingleTask(task)) {
+    return updateSingleTaskDate(task, toDate);
+  }
+
   const existingMove = task.moves.find((m) => m.to === fromDate);
   let nextMoves = task.moves;
 
@@ -291,6 +354,9 @@ export function getCompletionShiftDecision(
   completionDate: DateString,
   isOverdue: boolean,
 ): ShiftMode {
+  if (isSingleTask(task)) {
+    return 'once';
+  }
   if (isOverdue) {
     return 'ask';
   }
@@ -312,7 +378,7 @@ export function completeTaskOnDate(
 ): Task {
   const nextDoneDates = uniqueSortedDates([...task.doneDates, completionDate]);
 
-  if (mode === 'once') {
+  if (mode === 'once' || isSingleTask(task)) {
     return {
       ...task,
       doneDates: nextDoneDates,

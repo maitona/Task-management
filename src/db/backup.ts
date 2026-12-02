@@ -8,6 +8,7 @@ import type {
   Settings,
   ShiftMode,
   Task,
+  TaskKind,
   TaskMove,
 } from '../types/domain';
 import { db as defaultDb, type MeguriDatabase } from './database';
@@ -39,6 +40,7 @@ export type ParseBackupResult =
   | { ok: false; error: string };
 
 const PERIOD_UNITS = new Set<PeriodUnit>(['day', 'week', 'month']);
+const TASK_KINDS = new Set<TaskKind>(['recurring', 'single']);
 const SHIFT_MODES = new Set<ShiftMode>(['once', 'shift', 'ask']);
 const MISSED_MODES = new Set<MissedMode>(['carry', 'drop']);
 
@@ -126,6 +128,9 @@ function validateTask(raw: unknown, index: number): Task | string {
   if (!isNonEmptyString(raw.id) || !isNonEmptyString(raw.name) || !isNonEmptyString(raw.genreId)) {
     return `タスク[${index}]に必須項目（id / name / genreId）が不足しています。`;
   }
+  if (raw.kind !== undefined && !TASK_KINDS.has(raw.kind as TaskKind)) {
+    return `タスク[${index}]の種別（kind）が不正です。`;
+  }
   if (typeof raw.count !== 'number' || !Number.isFinite(raw.count) || raw.count < 1) {
     return `タスク[${index}]の回数（count）が不正です。`;
   }
@@ -180,6 +185,7 @@ function validateTask(raw: unknown, index: number): Task | string {
     id: raw.id,
     name: raw.name,
     genreId: raw.genreId,
+    ...(raw.kind !== undefined ? { kind: raw.kind as TaskKind } : {}),
     count: Math.trunc(raw.count),
     periodLength: Math.trunc(raw.periodLength),
     periodUnit: raw.periodUnit as PeriodUnit,

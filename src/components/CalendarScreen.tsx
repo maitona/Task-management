@@ -9,7 +9,7 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from '@dnd-kit/core';
-import { Check, ChevronLeft, ChevronRight, Move, RotateCcw } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Move, Plus, RotateCcw } from 'lucide-react';
 import {
   buildMonthCalendarGrid,
   clampSwipeOffset,
@@ -19,6 +19,7 @@ import {
   detectSwipeAxis,
   formatDate,
   groupOccurrencesByDate,
+  isSingleTask,
   moveOccurrenceAndShift,
   moveOccurrenceOnce,
   parseDate,
@@ -43,6 +44,9 @@ import { ShiftChoiceDialog } from './ShiftChoiceDialog';
 interface CalendarScreenProps {
   tasks: readonly Task[];
   genres: readonly Genre[];
+  selectedDate: DateString;
+  onSelectedDateChange: (date: DateString) => void;
+  onAddSingleForDate: (date: DateString) => void;
   onSelectOccurrence: (item: DayOccurrenceItem) => void;
   onSaveTask: (task: Task) => Promise<void>;
   onFeedback: (message: string) => void;
@@ -176,18 +180,23 @@ function MonthGridPanel({
 export function CalendarScreen({
   tasks,
   genres,
+  selectedDate,
+  onSelectedDateChange,
+  onAddSingleForDate,
   onSelectOccurrence,
   onSaveTask,
   onFeedback,
 }: CalendarScreenProps) {
   const today = useMemo(() => toDateString(new Date()), []);
   const todayParsed = useMemo(() => parseDate(today), [today]);
+  const initialParsed = useMemo(() => parseDate(selectedDate), [selectedDate]);
 
   const [viewYM, setViewYM] = useState({
-    year: todayParsed.year,
-    month: todayParsed.month,
+    year: initialParsed.year,
+    month: initialParsed.month,
   });
-  const [selectedDate, setSelectedDate] = useState<DateString>(today);
+  const viewYMRef = useRef(viewYM);
+  viewYMRef.current = viewYM;
   /** null means "すべて" (all genres active) */
   const [selectedGenreIds, setSelectedGenreIds] = useState<string[] | null>(null);
 
@@ -294,17 +303,16 @@ export function CalendarScreen({
 
   const applyMonthStep = useCallback(
     (delta: number) => {
-      setViewYM((prev) => {
-        const next = stepYearMonth(prev.year, prev.month, delta);
-        if (next.year === todayParsed.year && next.month === todayParsed.month) {
-          setSelectedDate(today);
-        } else {
-          setSelectedDate(formatDate(next.year, next.month, 1));
-        }
-        return next;
-      });
+      const next = stepYearMonth(viewYMRef.current.year, viewYMRef.current.month, delta);
+      viewYMRef.current = next;
+      setViewYM(next);
+      if (next.year === todayParsed.year && next.month === todayParsed.month) {
+        onSelectedDateChange(today);
+      } else {
+        onSelectedDateChange(formatDate(next.year, next.month, 1));
+      }
     },
-    [today, todayParsed.month, todayParsed.year],
+    [onSelectedDateChange, today, todayParsed.month, todayParsed.year],
   );
 
   const flushPendingSlide = useCallback(() => {
@@ -515,14 +523,14 @@ export function CalendarScreen({
   const handleJumpToday = () => {
     flushPendingSlide();
     setViewYM({ year: todayParsed.year, month: todayParsed.month });
-    setSelectedDate(today);
+    onSelectedDateChange(today);
   };
 
   const handleSelectDate = (date: DateString) => {
     if (Date.now() < suppressClickUntilRef.current) {
       return;
     }
-    setSelectedDate(date);
+    onSelectedDateChange(date);
   };
 
   const handleToggleGenre = (genreId: string) => {
@@ -565,11 +573,13 @@ export function CalendarScreen({
 
     if (plan.kind === 'execute') {
       await onSaveTask(plan.nextTask);
-      setSelectedDate(targetDate);
+      onSelectedDateChange(targetDate);
       onFeedback(
-        plan.mode === 'shift'
-          ? `「${task.name}」を ${formatJapaneseFullDay(targetDate)} へ移動し、以降もずらしました`
-          : `「${task.name}」のこの回だけ ${formatJapaneseFullDay(targetDate)} へ移動しました`,
+        isSingleTask(task)
+          ? `「${task.name}」を ${formatJapaneseFullDay(targetDate)} へ移動しました`
+          : plan.mode === 'shift'
+            ? `「${task.name}」を ${formatJapaneseFullDay(targetDate)} へ移動し、以降もずらしました`
+            : `「${task.name}」のこの回だけ ${formatJapaneseFullDay(targetDate)} へ移動しました`,
       );
       return;
     }
@@ -596,7 +606,7 @@ export function CalendarScreen({
         : moveOccurrenceOnce(item.task, item.occurrence.date, targetDate);
 
     await onSaveTask(nextTask);
-    setSelectedDate(targetDate);
+    onSelectedDateChange(targetDate);
     onFeedback(
       chosenMode === 'shift'
         ? `「${item.task.name}」を ${formatJapaneseFullDay(targetDate)} へ移動し、以降もずらしました`
@@ -830,7 +840,7 @@ export function CalendarScreen({
 
         {/* 3. Selected Day Detail List */}
         <section className="rounded-2xl border border-teal-900/10 bg-white p-4 shadow-xs">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-teal-950">
               {formatJapaneseFullDay(selectedDate)}
               {selectedDate === today && (
@@ -839,9 +849,19 @@ export function CalendarScreen({
                 </span>
               )}
             </h3>
-            <span className="text-xs font-medium text-[#5c6b66]">
-              {selectedDayItems.length}件
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-medium text-[#5c6b66]">
+                {selectedDayItems.length}件
+              </span>
+              <button
+                type="button"
+                onClick={() => onAddSingleForDate(selectedDate)}
+                className="inline-flex min-h-8 items-center gap-1 rounded-xl border border-teal-700/25 bg-teal-50 px-2.5 text-[11px] font-bold text-teal-800 active:bg-teal-100"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                予定追加
+              </button>
+            </div>
           </div>
 
           {selectedDayItems.length === 0 ? (

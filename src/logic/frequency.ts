@@ -1,4 +1,8 @@
-import type { PeriodUnit } from '../types/domain';
+import type { PeriodUnit, Task } from '../types/domain';
+
+export function isSingleTask(task: Pick<Task, 'kind'>): boolean {
+  return task.kind === 'single';
+}
 
 const UNIT_LABELS: Record<PeriodUnit, string> = {
   day: '日',
@@ -51,4 +55,13 @@ export function formatFrequencyLabel(
   const n = clampPeriodLength(periodLength);
   const m = clampCount(count, n, periodUnit);
   return `${n}${UNIT_LABELS[periodUnit]}に${m}回`;
+}
+
+export function formatTaskScheduleLabel(
+  task: Pick<Task, 'kind' | 'count' | 'periodLength' | 'periodUnit'>,
+): string {
+  if (isSingleTask(task)) {
+    return '単発';
+  }
+  return formatFrequencyLabel(task.count, task.periodLength, task.periodUnit);
 }

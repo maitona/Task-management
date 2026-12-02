@@ -15,7 +15,7 @@ import {
   parseDate,
   uniqueSortedDates,
 } from './dateUtils';
-import { clampCount, clampPeriodLength } from './frequency';
+import { clampCount, clampPeriodLength, isSingleTask } from './frequency';
 
 export interface ScheduledDateEntry {
   date: DateString;
@@ -131,6 +131,14 @@ export function getBaseScheduledDates(
 ): DateString[] {
   if (rangeStart > rangeEnd || task.schedules.length === 0) {
     return [];
+  }
+
+  if (isSingleTask(task)) {
+    const targetDate = task.schedules[0].anchorDate;
+    if (task.endDate != null && targetDate >= task.endDate) {
+      return [];
+    }
+    return targetDate >= rangeStart && targetDate <= rangeEnd ? [targetDate] : [];
   }
 
   const defaults: FrequencyDefaults = {

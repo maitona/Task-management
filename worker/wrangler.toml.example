@@ -1,0 +1,15 @@
+# このファイルを worker/wrangler.toml にコピーして使用してください。
+# worker/wrangler.toml は .gitignore で除外されているため、GitHub には上がりません。
+
+name = "meguri-notify"
+main = "index.mjs"
+compatibility_date = "2026-01-01"
+
+# 15分おきにまとめ通知の時刻を照合する Cron トリガー
+[triggers]
+crons = ["*/15 * * * *"]
+
+# 下の id を `npx wrangler kv namespace create MEGURI_KV` で発行された ID に書き換えてください
+[[kv_namespaces]]
+binding = "MEGURI_KV"
+id = "YOUR_KV_NAMESPACE_ID"

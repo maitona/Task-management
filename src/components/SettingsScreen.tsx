@@ -1,15 +1,24 @@
-import { useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
   Bell,
   Check,
+  Dices,
   Download,
+  Eye,
+  EyeOff,
   Palette,
   Plus,
+  RefreshCw,
+  Send,
   SlidersHorizontal,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { downloadBackupJson, GENRE_COLOR_PALETTE, readBackupFile } from '../db';
+import {
+  generateRandomNtfyTopic,
+  isNotificationConfigured,
+} from '../services/notificationSync';
 import { useAppData } from '../store/AppDataContext';
 import type { Genre, MissedMode, ShiftMode } from '../types/domain';
 import { createId, stepTimeString } from '../utils/time';
@@ -27,17 +36,45 @@ const MISSED_OPTIONS: { value: MissedMode; label: string }[] = [
   { value: 'drop', label: 'その日で消える' },
 ];
 
+function formatSyncTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
 export function SettingsScreen() {
   const {
     tasks,
     genres,
     settings,
+    syncState,
     saveGenre,
     removeGenre,
     updateSettings,
+    syncNow,
+    sendTestNotify,
     exportJson,
     importJson,
   } = useAppData();
+
+  // Notification connection draft fields (saved explicitly on button tap)
+  const [workerUrlDraft, setWorkerUrlDraft] = useState(settings.workerUrl);
+  const [workerTokenDraft, setWorkerTokenDraft] = useState(settings.workerToken);
+  const [ntfyTopicDraft, setNtfyTopicDraft] = useState(settings.ntfyTopic);
+  const [showToken, setShowToken] = useState(false);
+  const [notifyBusy, setNotifyBusy] = useState(false);
+  const [notifyFeedback, setNotifyFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  useEffect(() => {
+    setWorkerUrlDraft(settings.workerUrl);
+    setWorkerTokenDraft(settings.workerToken);
+    setNtfyTopicDraft(settings.ntfyTopic);
+  }, [settings.workerUrl, settings.workerToken, settings.ntfyTopic]);
 
   // Genre editor state
   const [editingGenreId, setEditingGenreId] = useState<string | null>(null);
@@ -58,6 +95,60 @@ export function SettingsScreen() {
 
   const taskCountByGenre = (genreId: string) =>
     tasks.filter((t) => t.genreId === genreId).length;
+
+  const buildDraftSettings = () => ({
+    ...settings,
+    workerUrl: workerUrlDraft.trim(),
+    workerToken: workerTokenDraft.trim(),
+    ntfyTopic: ntfyTopicDraft.trim(),
+  });
+
+  const handleSaveAndSyncNotifications = async () => {
+    setNotifyBusy(true);
+    setNotifyFeedback(null);
+    try {
+      const next = buildDraftSettings();
+      await updateSettings(next);
+      if (!isNotificationConfigured(next)) {
+        setNotifyFeedback({
+          type: 'error',
+          text: 'Worker URL（https://〜）・認証トークン・ntfy トピックをすべて入力してください。',
+        });
+        return;
+      }
+      const res = await syncNow(next);
+      if (res.ok) {
+        setNotifyFeedback({
+          type: 'success',
+          text: `保存して同期しました（今後60日分のうち ${res.dayCount}日分に通知予定）。`,
+        });
+      } else {
+        setNotifyFeedback({ type: 'error', text: res.error });
+      }
+    } finally {
+      setNotifyBusy(false);
+    }
+  };
+
+  const handleSendTestNotification = async () => {
+    setNotifyBusy(true);
+    setNotifyFeedback(null);
+    try {
+      const next = buildDraftSettings();
+      await updateSettings(next);
+      const res = await sendTestNotify(next);
+      if (res.ok) {
+        setNotifyFeedback({
+          type: 'success',
+          text: 'テスト通知を送信しました！スマホの ntfy アプリで受信を確認してください。',
+        });
+      } else {
+        setNotifyFeedback({ type: 'error', text: res.error });
+      }
+    } finally {
+      setNotifyBusy(false);
+    }
+  };
 
   const startEditGenre = (genre: Genre) => {
     if (editingGenreId === genre.id) {
@@ -154,14 +245,16 @@ export function SettingsScreen() {
     }
   };
 
+  const configured = isNotificationConfigured(settings);
+
   return (
     <div className="space-y-4">
-      {/* 1. Summary Notification Time */}
+      {/* 1. Summary Notification Time & Worker/ntfy Integration */}
       <section className="rounded-2xl border border-teal-900/10 bg-white p-5 shadow-xs">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Bell className="h-4 w-4 text-teal-700" />
-            <h2 className="text-base font-bold text-teal-950">まとめ通知の時刻</h2>
+            <h2 className="text-base font-bold text-teal-950">まとめ通知</h2>
           </div>
           <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#f7f6f2] p-1">
             <button
@@ -191,6 +284,7 @@ export function SettingsScreen() {
           </div>
         </div>
 
+        {/* Time Stepper (15-min increments) */}
         <div className="mt-4 rounded-xl bg-[#f7f6f2] p-4">
           <div className="text-center text-3xl font-bold tracking-wider tabular-nums text-teal-950">
             {settings.notifyTime}
@@ -239,9 +333,143 @@ export function SettingsScreen() {
           </div>
         </div>
 
-        <p className="mt-2.5 text-xs leading-relaxed text-[#5c6b66]">
-          タスクのある日だけ指定時刻に1通のまとめ通知を送ります（通知サーバー連携は Step 9 で追加予定）。
-        </p>
+        {/* Cloudflare Worker + ntfy Connection Settings */}
+        <div className="mt-4 space-y-3 border-t border-teal-950/10 pt-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-teal-950">
+              通知サーバー連携（Cloudflare Workers + ntfy）
+            </span>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                syncState.status === 'synced'
+                  ? 'bg-teal-50 text-teal-800'
+                  : syncState.status === 'error'
+                    ? 'bg-red-50 text-red-700'
+                    : configured
+                      ? 'bg-[#f7f6f2] text-[#4b5a55]'
+                      : 'bg-amber-50 text-amber-800'
+              }`}
+            >
+              {syncState.status === 'syncing'
+                ? '同期中...'
+                : syncState.status === 'synced' && syncState.lastSyncedAt
+                  ? `同期済 ${formatSyncTime(syncState.lastSyncedAt)}`
+                  : syncState.status === 'error'
+                    ? '同期エラー'
+                    : configured
+                      ? '設定済み'
+                      : '未設定'}
+            </span>
+          </div>
+
+          <div className="space-y-1">
+            <label
+              htmlFor="worker-url-input"
+              className="block text-[11px] font-bold text-[#5c6b66]"
+            >
+              Cloudflare Worker URL
+            </label>
+            <input
+              id="worker-url-input"
+              type="url"
+              value={workerUrlDraft}
+              onChange={(e) => setWorkerUrlDraft(e.target.value)}
+              placeholder="https://meguri-notify.your-subdomain.workers.dev"
+              className="min-h-11 w-full rounded-xl border border-teal-900/15 bg-[#f7f6f2] px-3.5 text-xs text-teal-950 placeholder:text-[#8c9b96] focus:border-teal-700 focus:bg-white focus:outline-none"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label
+              htmlFor="worker-token-input"
+              className="block text-[11px] font-bold text-[#5c6b66]"
+            >
+              秘密の認証トークン（AUTH_TOKEN）
+            </label>
+            <div className="flex items-center gap-1.5">
+              <input
+                id="worker-token-input"
+                type={showToken ? 'text' : 'password'}
+                value={workerTokenDraft}
+                onChange={(e) => setWorkerTokenDraft(e.target.value)}
+                placeholder="Worker に設定した秘密文字列"
+                className="min-h-11 min-w-0 flex-1 rounded-xl border border-teal-900/15 bg-[#f7f6f2] px-3.5 text-xs text-teal-950 placeholder:text-[#8c9b96] focus:border-teal-700 focus:bg-white focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowToken((prev) => !prev)}
+                aria-label={showToken ? 'トークンを隠す' : 'トークンを表示'}
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-teal-900/15 bg-[#f7f6f2] text-[#4b5a55] active:bg-teal-50"
+              >
+                {showToken ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <label
+              htmlFor="ntfy-topic-input"
+              className="block text-[11px] font-bold text-[#5c6b66]"
+            >
+              ntfy ランダムトピック名
+            </label>
+            <div className="flex items-center gap-1.5">
+              <input
+                id="ntfy-topic-input"
+                type="text"
+                value={ntfyTopicDraft}
+                onChange={(e) => setNtfyTopicDraft(e.target.value)}
+                placeholder="例: meguri-a9f3k2m8x4q7..."
+                className="min-h-11 min-w-0 flex-1 rounded-xl border border-teal-900/15 bg-[#f7f6f2] px-3.5 text-xs text-teal-950 placeholder:text-[#8c9b96] focus:border-teal-700 focus:bg-white focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setNtfyTopicDraft(generateRandomNtfyTopic())}
+                className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-xl border border-teal-900/15 bg-[#f7f6f2] px-3 text-xs font-bold text-teal-900 active:bg-teal-50"
+              >
+                <Dices className="h-4 w-4" />
+                生成
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            <button
+              type="button"
+              disabled={notifyBusy}
+              onClick={() => void handleSaveAndSyncNotifications()}
+              className="flex min-h-12 items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-3 text-xs font-bold text-white active:bg-teal-800 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-4 w-4 ${notifyBusy ? 'animate-spin' : ''}`} />
+              保存して同期
+            </button>
+            <button
+              type="button"
+              disabled={notifyBusy}
+              onClick={() => void handleSendTestNotification()}
+              className="flex min-h-12 items-center justify-center gap-1.5 rounded-xl border border-teal-700/30 bg-teal-50 px-3 text-xs font-bold text-teal-900 active:bg-teal-100 disabled:opacity-50"
+            >
+              <Send className="h-4 w-4" />
+              テスト通知
+            </button>
+          </div>
+
+          {(notifyFeedback || syncState.error) && (
+            <p
+              className={`rounded-xl px-3.5 py-2.5 text-xs font-medium ${
+                notifyFeedback?.type === 'success'
+                  ? 'bg-teal-50 text-teal-800'
+                  : 'bg-red-50 text-red-700'
+              }`}
+            >
+              {notifyFeedback ? notifyFeedback.text : syncState.error}
+            </p>
+          )}
+
+          <p className="text-[11px] leading-relaxed text-[#5c6b66]">
+            ※ 接続情報はこの端末内（IndexedDB）にのみ保存されます。設定後はタスク編集・完了のたびに今後60日分のまとめ通知が自動同期されます。
+          </p>
+        </div>
       </section>
 
       {/* 2. New Task Defaults */}

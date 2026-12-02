@@ -165,11 +165,11 @@
 
 方針: **1回に1機能ずつ実装し、動作確認できたら Git コミットする。**
 
-- [ ] **Step 1: 環境構築 ＆ GitHub Pages 公開**
+- [x] **Step 1: 環境構築 ＆ GitHub Pages 公開**
   - React + TypeScript + Vite + Tailwind CSS + `vite-plugin-pwa` + Vitest の雛形構築
   - GitHub Actions による GitHub Pages 自動デプロイ設定
   - iPhone / Android のホーム画面に「めぐり」を追加して `standalone` 表示を確認
-- [ ] **Step 2: 配置・繰り越し・履歴ロジック（＋Vitest 自動テスト）**
+- [x] **Step 2: 配置・繰り越し・履歴ロジック（＋Vitest 自動テスト）**
   - 均等配置、起点日切り替え履歴、期限切れ繰り越し、連続未実施回数カウント、月末丸め、重複防止、3段階削除の純粋関数と自動テストを実装
 - [ ] **Step 3: 端末内データ保存（IndexedDB）＆ JSON バックアップ**
   - タスク・ジャンル・設定の永続化（初期ジャンル含む）

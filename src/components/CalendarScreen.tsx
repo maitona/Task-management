@@ -1,28 +1,43 @@
 import { useMemo, useState } from 'react';
 import {
-  AlertCircle,
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  RotateCcw,
-} from 'lucide-react';
+  DndContext,
+  DragOverlay,
+  MouseSensor,
+  TouchSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragStartEvent,
+} from '@dnd-kit/core';
+import { Check, ChevronLeft, ChevronRight, Move, RotateCcw } from 'lucide-react';
 import {
   buildMonthCalendarGrid,
   formatDate,
-  formatFrequencyLabel,
   groupOccurrencesByDate,
+  moveOccurrenceAndShift,
+  moveOccurrenceOnce,
   parseDate,
+  planOccurrenceMove,
   stepYearMonth,
   toDateString,
   toggleGenreFilter,
   type DayOccurrenceItem,
 } from '../logic';
 import type { DateString, Genre, Task } from '../types/domain';
+import {
+  DraggableCalendarPill,
+  DraggableDetailRow,
+  DroppableDayCell,
+  type CalendarDragData,
+} from './CalendarDndParts';
+import { ShiftChoiceDialog } from './ShiftChoiceDialog';
 
 interface CalendarScreenProps {
   tasks: readonly Task[];
   genres: readonly Genre[];
   onSelectOccurrence: (item: DayOccurrenceItem) => void;
+  onSaveTask: (task: Task) => Promise<void>;
+  onFeedback: (message: string) => void;
 }
 
 const WEEKDAY_HEADERS = ['日', '月', '火', '水', '木', '金', '土'] as const;
@@ -37,6 +52,8 @@ export function CalendarScreen({
   tasks,
   genres,
   onSelectOccurrence,
+  onSaveTask,
+  onFeedback,
 }: CalendarScreenProps) {
   const today = useMemo(() => toDateString(new Date()), []);
   const todayParsed = useMemo(() => parseDate(today), [today]);
@@ -47,13 +64,32 @@ export function CalendarScreen({
   /** null means "すべて" (all genres active) */
   const [selectedGenreIds, setSelectedGenreIds] = useState<string[] | null>(null);
 
+  // Drag & drop state
+  const [activeDragItem, setActiveDragItem] = useState<DayOccurrenceItem | null>(null);
+  const [pendingDropAsk, setPendingDropAsk] = useState<{
+    item: DayOccurrenceItem;
+    targetDate: DateString;
+    canOnce: boolean;
+    onceError: string | null;
+    canShift: boolean;
+    shiftError: string | null;
+  } | null>(null);
+
+  // Mobile-friendly sensors: short delay + movement tolerance prevents hijacking vertical scroll
+  const mouseSensor = useSensor(MouseSensor, {
+    activationConstraint: { distance: 6 },
+  });
+  const touchSensor = useSensor(TouchSensor, {
+    activationConstraint: { delay: 180, tolerance: 8 },
+  });
+  const sensors = useSensors(mouseSensor, touchSensor);
+
   const genreMap = useMemo(
     () => new Map(genres.map((g) => [g.id, g])),
     [genres],
   );
   const allGenreIds = useMemo(() => genres.map((g) => g.id), [genres]);
 
-  // Clean out any deleted genre IDs if genres changed in Settings
   const effectiveSelectedGenreIds = useMemo(() => {
     if (selectedGenreIds === null) return null;
     const valid = selectedGenreIds.filter((id) => genreMap.has(id));
@@ -104,6 +140,85 @@ export function CalendarScreen({
     setSelectedGenreIds((prev) => toggleGenreFilter(prev, genreId, allGenreIds));
   };
 
+  const handleDragStart = (event: DragStartEvent) => {
+    const data = event.active.data.current as CalendarDragData | undefined;
+    if (data?.item) {
+      setActiveDragItem(data.item);
+    }
+  };
+
+  const handleDragEnd = async (event: DragEndEvent) => {
+    const data = event.active.data.current as CalendarDragData | undefined;
+    const targetDate = event.over?.id as DateString | undefined;
+    setActiveDragItem(null);
+
+    if (!data?.item || !targetDate) {
+      return;
+    }
+
+    const { task, occurrence } = data.item;
+    if (targetDate === occurrence.date) {
+      return;
+    }
+
+    const plan = planOccurrenceMove(task, occurrence.date, targetDate);
+
+    if (plan.kind === 'blocked') {
+      onFeedback(plan.message);
+      return;
+    }
+
+    if (plan.kind === 'execute') {
+      await onSaveTask(plan.nextTask);
+      setSelectedDate(targetDate);
+      onFeedback(
+        plan.mode === 'shift'
+          ? `「${task.name}」を ${formatJapaneseFullDay(targetDate)} へ移動し、以降もずらしました`
+          : `「${task.name}」のこの回だけ ${formatJapaneseFullDay(targetDate)} へ移動しました`,
+      );
+      return;
+    }
+
+    // plan.kind === 'ask'
+    setPendingDropAsk({
+      item: data.item,
+      targetDate,
+      canOnce: plan.canOnce,
+      onceError: plan.onceError,
+      canShift: plan.canShift,
+      shiftError: plan.shiftError,
+    });
+  };
+
+  const handleChooseDropMode = async (chosenMode: 'once' | 'shift') => {
+    if (!pendingDropAsk) return;
+    const { item, targetDate } = pendingDropAsk;
+    setPendingDropAsk(null);
+
+    const nextTask =
+      chosenMode === 'shift'
+        ? moveOccurrenceAndShift(item.task, item.occurrence.date, targetDate)
+        : moveOccurrenceOnce(item.task, item.occurrence.date, targetDate);
+
+    await onSaveTask(nextTask);
+    setSelectedDate(targetDate);
+    onFeedback(
+      chosenMode === 'shift'
+        ? `「${item.task.name}」を ${formatJapaneseFullDay(targetDate)} へ移動し、以降もずらしました`
+        : `「${item.task.name}」のこの回だけ ${formatJapaneseFullDay(targetDate)} へ移動しました`,
+    );
+  };
+
+  const getCellDropState = (cellDate: DateString): 'idle' | 'valid' | 'blocked' => {
+    if (!activeDragItem) return 'idle';
+    const plan = planOccurrenceMove(
+      activeDragItem.task,
+      activeDragItem.occurrence.date,
+      cellDate,
+    );
+    return plan.kind === 'blocked' ? 'blocked' : 'valid';
+  };
+
   const filterModeLabel =
     effectiveSelectedGenreIds === null
       ? '全体表示（ジャンル別色分け）'
@@ -114,336 +229,280 @@ export function CalendarScreen({
   const selectedDayItems = occurrencesByDate.get(selectedDate) ?? [];
 
   return (
-    <div className="space-y-3.5">
-      {/* 1. Top Genre Toggle Buttons */}
-      <section className="rounded-2xl border border-teal-900/10 bg-white p-3.5 shadow-xs">
-        <div className="mb-2 flex items-center justify-between px-0.5">
-          <span className="text-[11px] font-bold tracking-wide text-[#5c6b66]">
-            {filterModeLabel}
-          </span>
-        </div>
-        <div className="flex flex-wrap gap-1.5">
-          <button
-            type="button"
-            onClick={() => setSelectedGenreIds(null)}
-            aria-pressed={effectiveSelectedGenreIds === null}
-            className={`min-h-10 rounded-xl border px-3 text-xs font-bold transition-colors ${
-              effectiveSelectedGenreIds === null
-                ? 'border-teal-800 bg-teal-700 text-white shadow-2xs'
-                : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50'
-            }`}
-          >
-            すべて
-          </button>
-          {genres.map((genre) => {
-            const isSelected =
-              effectiveSelectedGenreIds !== null &&
-              effectiveSelectedGenreIds.includes(genre.id);
-            return (
-              <button
-                key={genre.id}
-                type="button"
-                onClick={() => handleToggleGenre(genre.id)}
-                aria-pressed={isSelected}
-                className={`flex min-h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors ${
-                  isSelected
-                    ? 'border-transparent text-white shadow-2xs'
-                    : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50'
-                }`}
-                style={
-                  isSelected
-                    ? { backgroundColor: genre.color }
-                    : undefined
-                }
-              >
-                <span
-                  className="h-2.5 w-2.5 shrink-0 rounded-full"
-                  style={{
-                    backgroundColor: isSelected ? '#ffffff' : genre.color,
-                  }}
-                />
-                <span>{genre.name}</span>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* 2. Month Calendar Card */}
-      <section className="overflow-hidden rounded-2xl border border-teal-900/10 bg-white shadow-xs">
-        {/* Month Navigation Header */}
-        <div className="flex items-center justify-between border-b border-teal-950/8 px-3 py-2.5">
-          <button
-            type="button"
-            onClick={() => handleStepMonth(-1)}
-            aria-label="前の月"
-            className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#f7f6f2] text-teal-900 active:bg-teal-50"
-          >
-            <ChevronLeft className="h-5 w-5" />
-          </button>
-
-          <div className="flex items-center gap-2">
-            <h2 className="text-base font-bold tabular-nums text-teal-950">
-              {viewYear}年{viewMonth}月
-            </h2>
-            {!isCurrentMonth && (
-              <button
-                type="button"
-                onClick={handleJumpToday}
-                className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-teal-50 px-2.5 text-[11px] font-bold text-teal-800 active:bg-teal-100"
-              >
-                <RotateCcw className="h-3 w-3" />
-                今月
-              </button>
-            )}
+    <DndContext
+      sensors={sensors}
+      onDragStart={handleDragStart}
+      onDragEnd={(e) => void handleDragEnd(e)}
+      onDragCancel={() => setActiveDragItem(null)}
+    >
+      <div className="space-y-3.5">
+        {/* 1. Top Genre Toggle Buttons */}
+        <section className="rounded-2xl border border-teal-900/10 bg-white p-3.5 shadow-xs">
+          <div className="mb-2 flex items-center justify-between px-0.5">
+            <span className="text-[11px] font-bold tracking-wide text-[#5c6b66]">
+              {filterModeLabel}
+            </span>
           </div>
-
-          <button
-            type="button"
-            onClick={() => handleStepMonth(1)}
-            aria-label="次の月"
-            className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#f7f6f2] text-teal-900 active:bg-teal-50"
-          >
-            <ChevronRight className="h-5 w-5" />
-          </button>
-        </div>
-
-        {/* Weekday Headers */}
-        <div className="grid grid-cols-7 border-b border-teal-950/8 bg-[#f7f6f2]/70 py-1.5 text-center text-[11px] font-bold">
-          {WEEKDAY_HEADERS.map((label, idx) => (
-            <div
-              key={label}
-              className={
-                idx === 0
-                  ? 'text-red-600'
-                  : idx === 6
-                    ? 'text-blue-600'
-                    : 'text-[#5c6b66]'
-              }
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSelectedGenreIds(null)}
+              aria-pressed={effectiveSelectedGenreIds === null}
+              className={`min-h-10 rounded-xl border px-3 text-xs font-bold transition-colors ${
+                effectiveSelectedGenreIds === null
+                  ? 'border-teal-800 bg-teal-700 text-white shadow-2xs'
+                  : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50'
+              }`}
             >
-              {label}
-            </div>
-          ))}
-        </div>
-
-        {/* Calendar Grid */}
-        <div className="grid grid-cols-7 divide-x divide-y divide-teal-950/8">
-          {grid.cells.map((cell) => {
-            const items = occurrencesByDate.get(cell.date) ?? [];
-            const isToday = cell.date === today;
-            const isSelected = cell.date === selectedDate;
-            const visibleItems = items.slice(0, 3);
-            const overflowCount = items.length - visibleItems.length;
-
-            return (
-              <button
-                key={cell.date}
-                type="button"
-                onClick={() => setSelectedDate(cell.date)}
-                aria-label={`${cell.date} (${items.length}件)`}
-                aria-pressed={isSelected}
-                className={`flex min-h-[78px] flex-col items-stretch justify-start p-1 text-left transition-colors ${
-                  isSelected
-                    ? 'bg-teal-50/80 ring-2 ring-inset ring-teal-700'
-                    : cell.inCurrentMonth
-                      ? 'bg-white active:bg-[#f7f6f2]'
-                      : 'bg-[#f7f6f2]/50 active:bg-[#f7f6f2]'
-                }`}
-              >
-                <div className="mb-1 flex items-center justify-center">
-                  <span
-                    className={`flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] font-bold tabular-nums ${
-                      isToday
-                        ? 'bg-teal-700 text-white'
-                        : !cell.inCurrentMonth
-                          ? 'text-[#9aa7a2]'
-                          : cell.weekday === 0
-                            ? 'text-red-600'
-                            : cell.weekday === 6
-                              ? 'text-blue-600'
-                              : 'text-teal-950'
-                    }`}
-                  >
-                    {cell.dayOfMonth}
-                  </span>
-                </div>
-
-                <div className="flex flex-col gap-0.5">
-                  {visibleItems.map(({ occurrence, task }) => {
-                    const color = genreMap.get(task.genreId)?.color ?? '#0f766e';
-
-                    if (occurrence.status === 'done') {
-                      return (
-                        <div
-                          key={`${task.id}-${occurrence.date}`}
-                          className="flex items-center gap-0.5 truncate rounded px-1 py-px text-[9px] leading-tight text-[#5c6b66] line-through opacity-75"
-                          style={{
-                            backgroundColor: `${color}18`,
-                            borderLeft: `2px solid ${color}`,
-                          }}
-                        >
-                          <Check className="h-2.5 w-2.5 shrink-0 text-teal-700" />
-                          <span className="truncate">{task.name}</span>
-                        </div>
-                      );
-                    }
-
-                    if (occurrence.status === 'missed') {
-                      return (
-                        <div
-                          key={`${task.id}-${occurrence.date}`}
-                          className="flex items-center gap-0.5 truncate rounded border border-dashed border-amber-500/80 bg-amber-50/90 px-1 py-px text-[9px] font-medium leading-tight text-amber-900"
-                        >
-                          <span
-                            className="h-1.5 w-1.5 shrink-0 rounded-full"
-                            style={{ backgroundColor: color }}
-                          />
-                          <span className="truncate">{task.name}</span>
-                        </div>
-                      );
-                    }
-
-                    return (
-                      <div
-                        key={`${task.id}-${occurrence.date}`}
-                        className="truncate rounded px-1 py-px text-[9px] font-semibold leading-tight text-teal-950"
-                        style={{
-                          backgroundColor: `${color}22`,
-                          borderLeft: `2px solid ${color}`,
-                        }}
-                      >
-                        {task.name}
-                      </div>
-                    );
-                  })}
-                  {overflowCount > 0 && (
-                    <div className="px-1 text-[9px] font-bold text-[#5c6b66]">
-                      +{overflowCount}件
-                    </div>
-                  )}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Visual Legend */}
-        <div className="flex items-center justify-center gap-4 border-t border-teal-950/8 bg-[#f7f6f2]/60 px-3 py-2 text-[11px] text-[#5c6b66]">
-          <span className="inline-flex items-center gap-1">
-            <span className="h-2.5 w-2.5 rounded-xs bg-teal-700/25 ring-1 ring-teal-700" />
-            予定
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <Check className="h-3 w-3 text-teal-700" />
-            完了
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="h-2.5 w-2.5 rounded-xs border border-dashed border-amber-600 bg-amber-50" />
-            未実施
-          </span>
-        </div>
-      </section>
-
-      {/* 3. Selected Day Detail List */}
-      <section className="rounded-2xl border border-teal-900/10 bg-white p-4 shadow-xs">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-bold text-teal-950">
-            {formatJapaneseFullDay(selectedDate)}
-            {selectedDate === today && (
-              <span className="ml-2 rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-bold text-teal-800">
-                今日
-              </span>
-            )}
-          </h3>
-          <span className="text-xs font-medium text-[#5c6b66]">
-            {selectedDayItems.length}件
-          </span>
-        </div>
-
-        {selectedDayItems.length === 0 ? (
-          <p className="mt-3 rounded-xl bg-[#f7f6f2] px-3.5 py-4 text-center text-xs text-[#5c6b66]">
-            この日の表示対象タスクはありません
-          </p>
-        ) : (
-          <div className="mt-3 space-y-2">
-            {selectedDayItems.map((item) => {
-              const { occurrence, task } = item;
-              const genre = genreMap.get(task.genreId);
-              const color = genre?.color ?? '#0f766e';
-              const freqLabel = formatFrequencyLabel(
-                task.count,
-                task.periodLength,
-                task.periodUnit,
-              );
-
+              すべて
+            </button>
+            {genres.map((genre) => {
+              const isSelected =
+                effectiveSelectedGenreIds !== null &&
+                effectiveSelectedGenreIds.includes(genre.id);
               return (
                 <button
-                  key={`${task.id}-${occurrence.date}`}
+                  key={genre.id}
                   type="button"
-                  onClick={() => onSelectOccurrence(item)}
-                  className="flex min-h-15 w-full items-center justify-between gap-3 rounded-xl border border-teal-950/10 bg-[#f7f6f2]/70 px-3.5 py-2.5 text-left active:bg-teal-50/70"
+                  onClick={() => handleToggleGenre(genre.id)}
+                  aria-pressed={isSelected}
+                  className={`flex min-h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors ${
+                    isSelected
+                      ? 'border-transparent text-white shadow-2xs'
+                      : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50'
+                  }`}
+                  style={isSelected ? { backgroundColor: genre.color } : undefined}
                 >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <span
-                      className="h-8 w-1.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: color }}
-                    />
-                    <div className="min-w-0">
-                      <div
-                        className={`truncate text-sm font-bold ${
-                          occurrence.status === 'done'
-                            ? 'text-[#5c6b66] line-through'
-                            : 'text-teal-950'
-                        }`}
-                      >
-                        {task.name}
-                      </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#5c6b66]">
-                        <span>{freqLabel}</span>
-                        {genre && (
-                          <span className="rounded-full bg-white px-2 py-0.5 font-medium">
-                            {genre.name}
-                          </span>
-                        )}
-                        {occurrence.isMoved && (
-                          <span className="rounded-full bg-teal-50 px-2 py-0.5 font-semibold text-teal-800">
-                            移動
-                          </span>
-                        )}
-                        {occurrence.isUnplannedDone && (
-                          <span className="rounded-full bg-teal-50 px-2 py-0.5 font-semibold text-teal-800">
-                            予定外完了
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="shrink-0">
-                    {occurrence.status === 'done' && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-teal-100 px-2.5 py-1 text-[11px] font-bold text-teal-800">
-                        <Check className="h-3 w-3" />
-                        完了
-                      </span>
-                    )}
-                    {occurrence.status === 'missed' && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-800">
-                        <AlertCircle className="h-3 w-3" />
-                        未実施
-                      </span>
-                    )}
-                    {occurrence.status === 'scheduled' && (
-                      <span className="inline-flex items-center rounded-full bg-white px-2.5 py-1 text-[11px] font-bold text-teal-900 shadow-2xs">
-                        予定
-                      </span>
-                    )}
-                  </div>
+                  <span
+                    className="h-2.5 w-2.5 shrink-0 rounded-full"
+                    style={{
+                      backgroundColor: isSelected ? '#ffffff' : genre.color,
+                    }}
+                  />
+                  <span>{genre.name}</span>
                 </button>
               );
             })}
           </div>
+        </section>
+
+        {/* Drag Active Guide Banner */}
+        {activeDragItem && (
+          <div className="flex items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-bold text-white shadow-sm">
+            <Move className="h-3.5 w-3.5" />
+            <span>
+              「{activeDragItem.task.name}」を移動先の日付にドロップしてください
+            </span>
+          </div>
         )}
-      </section>
-    </div>
+
+        {/* 2. Month Calendar Card */}
+        <section className="overflow-hidden rounded-2xl border border-teal-900/10 bg-white shadow-xs">
+          {/* Month Navigation Header */}
+          <div className="flex items-center justify-between border-b border-teal-950/8 px-3 py-2.5">
+            <button
+              type="button"
+              onClick={() => handleStepMonth(-1)}
+              aria-label="前の月"
+              className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#f7f6f2] text-teal-900 active:bg-teal-50"
+            >
+              <ChevronLeft className="h-5 w-5" />
+            </button>
+
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-bold tabular-nums text-teal-950">
+                {viewYear}年{viewMonth}月
+              </h2>
+              {!isCurrentMonth && (
+                <button
+                  type="button"
+                  onClick={handleJumpToday}
+                  className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-teal-50 px-2.5 text-[11px] font-bold text-teal-800 active:bg-teal-100"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  今月
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => handleStepMonth(1)}
+              aria-label="次の月"
+              className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#f7f6f2] text-teal-900 active:bg-teal-50"
+            >
+              <ChevronRight className="h-5 w-5" />
+            </button>
+          </div>
+
+          {/* Weekday Headers */}
+          <div className="grid grid-cols-7 border-b border-teal-950/8 bg-[#f7f6f2]/70 py-1.5 text-center text-[11px] font-bold">
+            {WEEKDAY_HEADERS.map((label, idx) => (
+              <div
+                key={label}
+                className={
+                  idx === 0
+                    ? 'text-red-600'
+                    : idx === 6
+                      ? 'text-blue-600'
+                      : 'text-[#5c6b66]'
+                }
+              >
+                {label}
+              </div>
+            ))}
+          </div>
+
+          {/* Droppable Calendar Grid */}
+          <div className="grid grid-cols-7 divide-x divide-y divide-teal-950/8">
+            {grid.cells.map((cell) => {
+              const items = occurrencesByDate.get(cell.date) ?? [];
+              const isToday = cell.date === today;
+              const isSelected = cell.date === selectedDate;
+              const visibleItems = items.slice(0, 3);
+              const overflowCount = items.length - visibleItems.length;
+
+              return (
+                <DroppableDayCell
+                  key={cell.date}
+                  date={cell.date}
+                  inCurrentMonth={cell.inCurrentMonth}
+                  isSelected={isSelected}
+                  dropState={getCellDropState(cell.date)}
+                  ariaLabel={`${cell.date} (${items.length}件)`}
+                  onSelect={() => setSelectedDate(cell.date)}
+                >
+                  <div className="mb-1 flex items-center justify-center">
+                    <span
+                      className={`flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] font-bold tabular-nums ${
+                        isToday
+                          ? 'bg-teal-700 text-white'
+                          : !cell.inCurrentMonth
+                            ? 'text-[#9aa7a2]'
+                            : cell.weekday === 0
+                              ? 'text-red-600'
+                              : cell.weekday === 6
+                                ? 'text-blue-600'
+                                : 'text-teal-950'
+                      }`}
+                    >
+                      {cell.dayOfMonth}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-col gap-0.5">
+                    {visibleItems.map((item) => {
+                      const color =
+                        genreMap.get(item.task.genreId)?.color ?? '#0f766e';
+                      return (
+                        <DraggableCalendarPill
+                          key={`${item.task.id}-${item.occurrence.date}`}
+                          item={item}
+                          color={color}
+                        />
+                      );
+                    })}
+                    {overflowCount > 0 && (
+                      <div className="px-1 text-[9px] font-bold text-[#5c6b66]">
+                        +{overflowCount}件
+                      </div>
+                    )}
+                  </div>
+                </DroppableDayCell>
+              );
+            })}
+          </div>
+
+          {/* Visual Legend + D&D Hint */}
+          <div className="space-y-1 border-t border-teal-950/8 bg-[#f7f6f2]/60 px-3 py-2 text-center text-[11px] text-[#5c6b66]">
+            <div className="flex items-center justify-center gap-4">
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-xs bg-teal-700/25 ring-1 ring-teal-700" />
+                予定
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <Check className="h-3 w-3 text-teal-700" />
+                完了
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-xs border border-dashed border-amber-600 bg-amber-50" />
+                未実施
+              </span>
+            </div>
+            <p className="text-[10px] text-[#788782]">
+              予定をドラッグして別の日へ移動できます（下のタスク右端ハンドルからも移動可）
+            </p>
+          </div>
+        </section>
+
+        {/* 3. Selected Day Detail List */}
+        <section className="rounded-2xl border border-teal-900/10 bg-white p-4 shadow-xs">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold text-teal-950">
+              {formatJapaneseFullDay(selectedDate)}
+              {selectedDate === today && (
+                <span className="ml-2 rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-bold text-teal-800">
+                  今日
+                </span>
+              )}
+            </h3>
+            <span className="text-xs font-medium text-[#5c6b66]">
+              {selectedDayItems.length}件
+            </span>
+          </div>
+
+          {selectedDayItems.length === 0 ? (
+            <p className="mt-3 rounded-xl bg-[#f7f6f2] px-3.5 py-4 text-center text-xs text-[#5c6b66]">
+              この日の表示対象タスクはありません
+            </p>
+          ) : (
+            <div className="mt-3 space-y-2">
+              {selectedDayItems.map((item) => (
+                <DraggableDetailRow
+                  key={`${item.task.id}-${item.occurrence.date}`}
+                  item={item}
+                  genre={genreMap.get(item.task.genreId)}
+                  onSelect={() => onSelectOccurrence(item)}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Floating Drag Preview */}
+      <DragOverlay dropAnimation={null}>
+        {activeDragItem ? (
+          <div className="flex items-center gap-2 rounded-xl border border-teal-700/30 bg-white px-3 py-2 text-xs font-bold text-teal-950 shadow-xl">
+            <span
+              className="h-3 w-3 shrink-0 rounded-full"
+              style={{
+                backgroundColor:
+                  genreMap.get(activeDragItem.task.genreId)?.color ?? '#0f766e',
+              }}
+            />
+            <span className="max-w-44 truncate">{activeDragItem.task.name}</span>
+          </div>
+        ) : null}
+      </DragOverlay>
+
+      {/* 2-Way Shift Choice Dialog after Drop (when task.shiftMode === 'ask') */}
+      {pendingDropAsk && (
+        <ShiftChoiceDialog
+          title={`「${pendingDropAsk.item.task.name}」の移動方法`}
+          description={`${formatJapaneseFullDay(pendingDropAsk.item.occurrence.date)} → ${formatJapaneseFullDay(pendingDropAsk.targetDate)} へ移動します。次回以降の予定をどうしますか？`}
+          onceLabel="この回だけ移動"
+          onceDescription="この1回だけ日付を変更し、次回以降は元のペースを維持します"
+          onceDisabled={!pendingDropAsk.canOnce}
+          onceDisabledReason={pendingDropAsk.onceError}
+          shiftLabel="次回以降もずらす"
+          shiftDescription="移動先の日を新しい起点にして、以降の予定を再計算します（過去記録は保持）"
+          shiftDisabled={!pendingDropAsk.canShift}
+          shiftDisabledReason={pendingDropAsk.shiftError}
+          onChoose={(mode) => void handleChooseDropMode(mode)}
+          onCancel={() => setPendingDropAsk(null)}
+        />
+      )}
+    </DndContext>
   );
 }

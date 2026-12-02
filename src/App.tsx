@@ -101,6 +101,8 @@ export function App() {
               tasks={tasks}
               genres={genres}
               onSelectOccurrence={(item) => setSelectedOccurrence(item)}
+              onSaveTask={saveTask}
+              onFeedback={setCalendarFeedback}
             />
           </div>
         )}

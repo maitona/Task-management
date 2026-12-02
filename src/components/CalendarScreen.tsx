@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DndContext,
   DragOverlay,
@@ -12,6 +12,11 @@ import {
 import { Check, ChevronLeft, ChevronRight, Move, RotateCcw } from 'lucide-react';
 import {
   buildMonthCalendarGrid,
+  clampSwipeOffset,
+  consumeHorizontalWheel,
+  createHorizontalWheelState,
+  decideSwipeMonthDelta,
+  detectSwipeAxis,
   formatDate,
   groupOccurrencesByDate,
   moveOccurrenceAndShift,
@@ -22,12 +27,15 @@ import {
   toDateString,
   toggleGenreFilter,
   type DayOccurrenceItem,
+  type MonthCalendarGrid,
+  type SwipeAxis,
 } from '../logic';
 import type { DateString, Genre, Task } from '../types/domain';
 import {
   DraggableCalendarPill,
   DraggableDetailRow,
   DroppableDayCell,
+  StaticCalendarPill,
   type CalendarDragData,
 } from './CalendarDndParts';
 import { ShiftChoiceDialog } from './ShiftChoiceDialog';
@@ -41,11 +49,128 @@ interface CalendarScreenProps {
 }
 
 const WEEKDAY_HEADERS = ['日', '月', '火', '水', '木', '金', '土'] as const;
+const SLIDE_ANIMATION_MS = 220;
+const CLICK_SUPPRESS_AFTER_SWIPE_MS = 250;
 
 function formatJapaneseFullDay(dateStr: DateString): string {
   const { year, month, day } = parseDate(dateStr);
   const weekday = WEEKDAY_HEADERS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()];
   return `${month}月${day}日（${weekday}）`;
+}
+
+interface MonthGridPanelProps {
+  grid: MonthCalendarGrid;
+  today: DateString;
+  selectedDate: DateString;
+  occurrencesByDate: Map<DateString, DayOccurrenceItem[]>;
+  genreMap: Map<string, Genre>;
+  interactive: boolean;
+  positionClass?: string;
+  getCellDropState: (date: DateString) => 'idle' | 'valid' | 'blocked';
+  onSelectDate: (date: DateString) => void;
+}
+
+function MonthGridPanel({
+  grid,
+  today,
+  selectedDate,
+  occurrencesByDate,
+  genreMap,
+  interactive,
+  positionClass = '',
+  getCellDropState,
+  onSelectDate,
+}: MonthGridPanelProps) {
+  return (
+    <div
+      className={`grid w-full grid-cols-7 divide-x divide-y divide-teal-950/8 ${positionClass}`}
+      aria-hidden={!interactive}
+    >
+      {grid.cells.map((cell) => {
+        const items = occurrencesByDate.get(cell.date) ?? [];
+        const isToday = cell.date === today;
+        const isSelected = interactive && cell.date === selectedDate;
+        const visibleItems = items.slice(0, 3);
+        const overflowCount = items.length - visibleItems.length;
+
+        const cellBody = (
+          <>
+            <div className="mb-1 flex items-center justify-center">
+              <span
+                className={`flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] font-bold tabular-nums ${
+                  isToday
+                    ? 'bg-teal-700 text-white'
+                    : !cell.inCurrentMonth
+                      ? 'text-[#9aa7a2]'
+                      : cell.weekday === 0
+                        ? 'text-red-600'
+                        : cell.weekday === 6
+                          ? 'text-blue-600'
+                          : 'text-teal-950'
+                }`}
+              >
+                {cell.dayOfMonth}
+              </span>
+            </div>
+
+            <div className="flex flex-col gap-0.5">
+              {visibleItems.map((item) => {
+                const color = genreMap.get(item.task.genreId)?.color ?? '#0f766e';
+                if (interactive) {
+                  return (
+                    <DraggableCalendarPill
+                      key={`${item.task.id}-${item.occurrence.date}`}
+                      item={item}
+                      color={color}
+                    />
+                  );
+                }
+                return (
+                  <StaticCalendarPill
+                    key={`${item.task.id}-${item.occurrence.date}`}
+                    item={item}
+                    color={color}
+                  />
+                );
+              })}
+              {overflowCount > 0 && (
+                <div className="px-1 text-[9px] font-bold text-[#5c6b66]">
+                  +{overflowCount}件
+                </div>
+              )}
+            </div>
+          </>
+        );
+
+        if (!interactive) {
+          return (
+            <div
+              key={`${grid.year}-${grid.month}-${cell.date}`}
+              className={`flex min-h-[78px] select-none flex-col items-stretch justify-start p-1 text-left ${
+                cell.inCurrentMonth ? 'bg-white' : 'bg-[#f7f6f2]/50'
+              }`}
+            >
+              {cellBody}
+            </div>
+          );
+        }
+
+        return (
+          <DroppableDayCell
+            key={cell.date}
+            date={cell.date}
+            inCurrentMonth={cell.inCurrentMonth}
+            isSelected={isSelected}
+            dropState={getCellDropState(cell.date)}
+            ariaLabel={`${cell.date} (${items.length}件)`}
+            onSelect={() => onSelectDate(cell.date)}
+          >
+            {cellBody}
+          </DroppableDayCell>
+        );
+      })}
+    </div>
+  );
 }
 
 export function CalendarScreen({
@@ -58,14 +183,45 @@ export function CalendarScreen({
   const today = useMemo(() => toDateString(new Date()), []);
   const todayParsed = useMemo(() => parseDate(today), [today]);
 
-  const [viewYear, setViewYear] = useState(todayParsed.year);
-  const [viewMonth, setViewMonth] = useState(todayParsed.month);
+  const [viewYM, setViewYM] = useState({
+    year: todayParsed.year,
+    month: todayParsed.month,
+  });
   const [selectedDate, setSelectedDate] = useState<DateString>(today);
   /** null means "すべて" (all genres active) */
   const [selectedGenreIds, setSelectedGenreIds] = useState<string[] | null>(null);
 
+  // Horizontal month swipe / slide state
+  const [swipeOffsetPx, setSwipeOffsetPx] = useState(0);
+  const [swipeTransitioning, setSwipeTransitioning] = useState(false);
+  const [slidingToDelta, setSlidingToDelta] = useState<-1 | 0 | 1>(0);
+
+  const carouselViewportRef = useRef<HTMLDivElement | null>(null);
+  const slideTimerRef = useRef<number | null>(null);
+  const pendingDeltaRef = useRef<-1 | 0 | 1>(0);
+  const wheelStateRef = useRef(createHorizontalWheelState());
+  const suppressClickUntilRef = useRef(0);
+  const touchGestureRef = useRef<{
+    active: boolean;
+    startX: number;
+    startY: number;
+    startTime: number;
+    lastDx: number;
+    axis: SwipeAxis;
+  }>({
+    active: false,
+    startX: 0,
+    startY: 0,
+    startTime: 0,
+    lastDx: 0,
+    axis: 'undecided',
+  });
+
   // Drag & drop state
   const [activeDragItem, setActiveDragItem] = useState<DayOccurrenceItem | null>(null);
+  const activeDragItemRef = useRef<DayOccurrenceItem | null>(null);
+  activeDragItemRef.current = activeDragItem;
+
   const [pendingDropAsk, setPendingDropAsk] = useState<{
     item: DayOccurrenceItem;
     targetDate: DateString;
@@ -75,7 +231,7 @@ export function CalendarScreen({
     shiftError: string | null;
   } | null>(null);
 
-  // Mobile-friendly sensors: short delay + movement tolerance prevents hijacking vertical scroll
+  // Mobile-friendly sensors: short delay + movement tolerance prevents hijacking vertical scroll or quick horizontal swipe
   const mouseSensor = useSensor(MouseSensor, {
     activationConstraint: { distance: 6 },
   });
@@ -99,41 +255,274 @@ export function CalendarScreen({
     return valid;
   }, [selectedGenreIds, genreMap, genres.length]);
 
-  const grid = useMemo(
-    () => buildMonthCalendarGrid(viewYear, viewMonth),
-    [viewYear, viewMonth],
+  const prevYM = useMemo(
+    () => stepYearMonth(viewYM.year, viewYM.month, -1),
+    [viewYM.year, viewYM.month],
+  );
+  const nextYM = useMemo(
+    () => stepYearMonth(viewYM.year, viewYM.month, 1),
+    [viewYM.year, viewYM.month],
+  );
+
+  const prevGrid = useMemo(
+    () => buildMonthCalendarGrid(prevYM.year, prevYM.month),
+    [prevYM.year, prevYM.month],
+  );
+  const currentGrid = useMemo(
+    () => buildMonthCalendarGrid(viewYM.year, viewYM.month),
+    [viewYM.year, viewYM.month],
+  );
+  const nextGrid = useMemo(
+    () => buildMonthCalendarGrid(nextYM.year, nextYM.month),
+    [nextYM.year, nextYM.month],
   );
 
   const occurrencesByDate = useMemo(
     () =>
       groupOccurrencesByDate(
         tasks,
-        grid.rangeStart,
-        grid.rangeEnd,
+        prevGrid.rangeStart,
+        nextGrid.rangeEnd,
         today,
         effectiveSelectedGenreIds,
       ),
-    [tasks, grid.rangeStart, grid.rangeEnd, today, effectiveSelectedGenreIds],
+    [tasks, prevGrid.rangeStart, nextGrid.rangeEnd, today, effectiveSelectedGenreIds],
   );
 
   const isCurrentMonth =
-    viewYear === todayParsed.year && viewMonth === todayParsed.month;
+    viewYM.year === todayParsed.year && viewYM.month === todayParsed.month;
 
-  const handleStepMonth = (delta: number) => {
-    const next = stepYearMonth(viewYear, viewMonth, delta);
-    setViewYear(next.year);
-    setViewMonth(next.month);
-    if (next.year === todayParsed.year && next.month === todayParsed.month) {
-      setSelectedDate(today);
-    } else {
-      setSelectedDate(formatDate(next.year, next.month, 1));
+  const applyMonthStep = useCallback(
+    (delta: number) => {
+      setViewYM((prev) => {
+        const next = stepYearMonth(prev.year, prev.month, delta);
+        if (next.year === todayParsed.year && next.month === todayParsed.month) {
+          setSelectedDate(today);
+        } else {
+          setSelectedDate(formatDate(next.year, next.month, 1));
+        }
+        return next;
+      });
+    },
+    [today, todayParsed.month, todayParsed.year],
+  );
+
+  const flushPendingSlide = useCallback(() => {
+    if (slideTimerRef.current !== null) {
+      window.clearTimeout(slideTimerRef.current);
+      slideTimerRef.current = null;
     }
-  };
+    const pending = pendingDeltaRef.current;
+    pendingDeltaRef.current = 0;
+    if (pending !== 0) {
+      applyMonthStep(pending);
+    }
+    setSwipeTransitioning(false);
+    setSlidingToDelta(0);
+    setSwipeOffsetPx(0);
+  }, [applyMonthStep]);
+
+  const animateMonthStep = useCallback(
+    (delta: -1 | 1) => {
+      flushPendingSlide();
+
+      const viewportWidth = carouselViewportRef.current?.clientWidth ?? 0;
+      if (viewportWidth <= 0) {
+        applyMonthStep(delta);
+        return;
+      }
+
+      pendingDeltaRef.current = delta;
+      setSwipeTransitioning(true);
+      setSlidingToDelta(delta);
+      setSwipeOffsetPx(0);
+
+      slideTimerRef.current = window.setTimeout(() => {
+        slideTimerRef.current = null;
+        const committed = pendingDeltaRef.current;
+        pendingDeltaRef.current = 0;
+        if (committed !== 0) {
+          applyMonthStep(committed);
+        }
+        setSwipeTransitioning(false);
+        setSlidingToDelta(0);
+        setSwipeOffsetPx(0);
+      }, SLIDE_ANIMATION_MS);
+    },
+    [applyMonthStep, flushPendingSlide],
+  );
+
+  const animateSnapBack = useCallback(() => {
+    if (slideTimerRef.current !== null) {
+      window.clearTimeout(slideTimerRef.current);
+      slideTimerRef.current = null;
+    }
+    pendingDeltaRef.current = 0;
+    setSwipeTransitioning(true);
+    setSlidingToDelta(0);
+    setSwipeOffsetPx(0);
+
+    slideTimerRef.current = window.setTimeout(() => {
+      slideTimerRef.current = null;
+      setSwipeTransitioning(false);
+    }, SLIDE_ANIMATION_MS);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (slideTimerRef.current !== null) {
+        window.clearTimeout(slideTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Native touch swipe + trackpad horizontal wheel listeners (non-passive so horizontal scroll never jitters vertically or triggers browser back)
+  useEffect(() => {
+    const viewport = carouselViewportRef.current;
+    if (!viewport) return;
+
+    const resetTouchGesture = () => {
+      touchGestureRef.current.active = false;
+      touchGestureRef.current.axis = 'undecided';
+      touchGestureRef.current.lastDx = 0;
+    };
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (activeDragItemRef.current !== null || e.touches.length !== 1) {
+        resetTouchGesture();
+        return;
+      }
+
+      // Immediately settle any in-flight month transition so rapid swipes feel instant
+      if (slideTimerRef.current !== null) {
+        flushPendingSlide();
+      }
+
+      const touch = e.touches[0];
+      touchGestureRef.current = {
+        active: true,
+        startX: touch.clientX,
+        startY: touch.clientY,
+        startTime: Date.now(),
+        lastDx: 0,
+        axis: 'undecided',
+      };
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      const gesture = touchGestureRef.current;
+      if (!gesture.active) return;
+
+      if (activeDragItemRef.current !== null || e.touches.length !== 1) {
+        if (gesture.axis === 'horizontal') {
+          animateSnapBack();
+        }
+        resetTouchGesture();
+        return;
+      }
+
+      const touch = e.touches[0];
+      const dx = touch.clientX - gesture.startX;
+      const dy = touch.clientY - gesture.startY;
+
+      if (gesture.axis === 'undecided') {
+        const detected = detectSwipeAxis(dx, dy);
+        if (detected === 'undecided') {
+          return;
+        }
+        gesture.axis = detected;
+        if (detected === 'vertical') {
+          gesture.active = false;
+          return;
+        }
+      }
+
+      if (gesture.axis === 'horizontal') {
+        if (e.cancelable) {
+          e.preventDefault();
+        }
+        const width = viewport.clientWidth;
+        const clamped = clampSwipeOffset(dx, width);
+        gesture.lastDx = clamped;
+        setSwipeTransitioning(false);
+        setSlidingToDelta(0);
+        setSwipeOffsetPx(clamped);
+      }
+    };
+
+    const finishTouchGesture = (cancelled: boolean) => {
+      const gesture = touchGestureRef.current;
+      if (!gesture.active) return;
+
+      const wasHorizontal = gesture.axis === 'horizontal';
+      const finalDx = gesture.lastDx;
+      const durationMs = Date.now() - gesture.startTime;
+      resetTouchGesture();
+
+      if (!wasHorizontal) return;
+
+      suppressClickUntilRef.current = Date.now() + CLICK_SUPPRESS_AFTER_SWIPE_MS;
+
+      if (cancelled || activeDragItemRef.current !== null) {
+        animateSnapBack();
+        return;
+      }
+
+      const delta = decideSwipeMonthDelta(finalDx, durationMs, viewport.clientWidth);
+      if (delta === 0) {
+        animateSnapBack();
+      } else {
+        animateMonthStep(delta);
+      }
+    };
+
+    const handleTouchEnd = () => finishTouchGesture(false);
+    const handleTouchCancel = () => finishTouchGesture(true);
+
+    const handleWheel = (e: WheelEvent) => {
+      if (activeDragItemRef.current !== null) return;
+      const { nextState, monthDelta, isHorizontalIntent } = consumeHorizontalWheel(
+        wheelStateRef.current,
+        e.deltaX,
+        e.deltaY,
+        Date.now(),
+      );
+      wheelStateRef.current = nextState;
+
+      if (isHorizontalIntent && e.cancelable) {
+        e.preventDefault();
+      }
+      if (monthDelta !== 0) {
+        animateMonthStep(monthDelta);
+      }
+    };
+
+    viewport.addEventListener('touchstart', handleTouchStart, { passive: true });
+    viewport.addEventListener('touchmove', handleTouchMove, { passive: false });
+    viewport.addEventListener('touchend', handleTouchEnd, { passive: true });
+    viewport.addEventListener('touchcancel', handleTouchCancel, { passive: true });
+    viewport.addEventListener('wheel', handleWheel, { passive: false });
+
+    return () => {
+      viewport.removeEventListener('touchstart', handleTouchStart);
+      viewport.removeEventListener('touchmove', handleTouchMove);
+      viewport.removeEventListener('touchend', handleTouchEnd);
+      viewport.removeEventListener('touchcancel', handleTouchCancel);
+      viewport.removeEventListener('wheel', handleWheel);
+    };
+  }, [animateMonthStep, animateSnapBack, flushPendingSlide]);
 
   const handleJumpToday = () => {
-    setViewYear(todayParsed.year);
-    setViewMonth(todayParsed.month);
+    flushPendingSlide();
+    setViewYM({ year: todayParsed.year, month: todayParsed.month });
     setSelectedDate(today);
+  };
+
+  const handleSelectDate = (date: DateString) => {
+    if (Date.now() < suppressClickUntilRef.current) {
+      return;
+    }
+    setSelectedDate(date);
   };
 
   const handleToggleGenre = (genreId: string) => {
@@ -143,6 +532,12 @@ export function CalendarScreen({
   const handleDragStart = (event: DragStartEvent) => {
     const data = event.active.data.current as CalendarDragData | undefined;
     if (data?.item) {
+      // Cancel any partial swipe when DnD takes over
+      touchGestureRef.current.active = false;
+      touchGestureRef.current.axis = 'undecided';
+      setSwipeTransitioning(false);
+      setSlidingToDelta(0);
+      setSwipeOffsetPx(0);
       setActiveDragItem(data.item);
     }
   };
@@ -228,6 +623,15 @@ export function CalendarScreen({
 
   const selectedDayItems = occurrencesByDate.get(selectedDate) ?? [];
 
+  const trackTransform =
+    slidingToDelta === -1
+      ? 'translate3d(100%, 0, 0)'
+      : slidingToDelta === 1
+        ? 'translate3d(-100%, 0, 0)'
+        : swipeOffsetPx === 0
+          ? 'translate3d(0px, 0, 0)'
+          : `translate3d(${swipeOffsetPx}px, 0, 0)`;
+
   return (
     <DndContext
       sensors={sensors}
@@ -302,7 +706,7 @@ export function CalendarScreen({
           <div className="flex items-center justify-between border-b border-teal-950/8 px-3 py-2.5">
             <button
               type="button"
-              onClick={() => handleStepMonth(-1)}
+              onClick={() => animateMonthStep(-1)}
               aria-label="前の月"
               className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#f7f6f2] text-teal-900 active:bg-teal-50"
             >
@@ -311,7 +715,7 @@ export function CalendarScreen({
 
             <div className="flex items-center gap-2">
               <h2 className="text-base font-bold tabular-nums text-teal-950">
-                {viewYear}年{viewMonth}月
+                {viewYM.year}年{viewYM.month}月
               </h2>
               {!isCurrentMonth && (
                 <button
@@ -327,7 +731,7 @@ export function CalendarScreen({
 
             <button
               type="button"
-              onClick={() => handleStepMonth(1)}
+              onClick={() => animateMonthStep(1)}
               aria-label="次の月"
               className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#f7f6f2] text-teal-900 active:bg-teal-50"
             >
@@ -353,67 +757,56 @@ export function CalendarScreen({
             ))}
           </div>
 
-          {/* Droppable Calendar Grid */}
-          <div className="grid grid-cols-7 divide-x divide-y divide-teal-950/8">
-            {grid.cells.map((cell) => {
-              const items = occurrencesByDate.get(cell.date) ?? [];
-              const isToday = cell.date === today;
-              const isSelected = cell.date === selectedDate;
-              const visibleItems = items.slice(0, 3);
-              const overflowCount = items.length - visibleItems.length;
-
-              return (
-                <DroppableDayCell
-                  key={cell.date}
-                  date={cell.date}
-                  inCurrentMonth={cell.inCurrentMonth}
-                  isSelected={isSelected}
-                  dropState={getCellDropState(cell.date)}
-                  ariaLabel={`${cell.date} (${items.length}件)`}
-                  onSelect={() => setSelectedDate(cell.date)}
-                >
-                  <div className="mb-1 flex items-center justify-center">
-                    <span
-                      className={`flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] font-bold tabular-nums ${
-                        isToday
-                          ? 'bg-teal-700 text-white'
-                          : !cell.inCurrentMonth
-                            ? 'text-[#9aa7a2]'
-                            : cell.weekday === 0
-                              ? 'text-red-600'
-                              : cell.weekday === 6
-                                ? 'text-blue-600'
-                                : 'text-teal-950'
-                      }`}
-                    >
-                      {cell.dayOfMonth}
-                    </span>
-                  </div>
-
-                  <div className="flex flex-col gap-0.5">
-                    {visibleItems.map((item) => {
-                      const color =
-                        genreMap.get(item.task.genreId)?.color ?? '#0f766e';
-                      return (
-                        <DraggableCalendarPill
-                          key={`${item.task.id}-${item.occurrence.date}`}
-                          item={item}
-                          color={color}
-                        />
-                      );
-                    })}
-                    {overflowCount > 0 && (
-                      <div className="px-1 text-[9px] font-bold text-[#5c6b66]">
-                        +{overflowCount}件
-                      </div>
-                    )}
-                  </div>
-                </DroppableDayCell>
-              );
-            })}
+          {/* 3-Month Horizontal Swipe Carousel (Prev / Current / Next) */}
+          <div
+            ref={carouselViewportRef}
+            className="overflow-hidden overscroll-x-contain touch-pan-y"
+          >
+            <div
+              className="relative w-full will-change-transform"
+              style={{
+                transform: trackTransform,
+                transition: swipeTransitioning
+                  ? `transform ${SLIDE_ANIMATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`
+                  : 'none',
+              }}
+            >
+              <MonthGridPanel
+                grid={prevGrid}
+                today={today}
+                selectedDate={selectedDate}
+                occurrencesByDate={occurrencesByDate}
+                genreMap={genreMap}
+                interactive={false}
+                positionClass="pointer-events-none absolute top-0 right-full"
+                getCellDropState={getCellDropState}
+                onSelectDate={handleSelectDate}
+              />
+              <MonthGridPanel
+                grid={currentGrid}
+                today={today}
+                selectedDate={selectedDate}
+                occurrencesByDate={occurrencesByDate}
+                genreMap={genreMap}
+                interactive={true}
+                getCellDropState={getCellDropState}
+                onSelectDate={handleSelectDate}
+              />
+              <MonthGridPanel
+                grid={nextGrid}
+                today={today}
+                selectedDate={selectedDate}
+                occurrencesByDate={occurrencesByDate}
+                genreMap={genreMap}
+                interactive={false}
+                positionClass="pointer-events-none absolute top-0 left-full"
+                getCellDropState={getCellDropState}
+                onSelectDate={handleSelectDate}
+              />
+            </div>
           </div>
 
-          {/* Visual Legend + D&D Hint */}
+          {/* Visual Legend + Swipe & D&D Hint */}
           <div className="space-y-1 border-t border-teal-950/8 bg-[#f7f6f2]/60 px-3 py-2 text-center text-[11px] text-[#5c6b66]">
             <div className="flex items-center justify-center gap-4">
               <span className="inline-flex items-center gap-1">
@@ -430,7 +823,7 @@ export function CalendarScreen({
               </span>
             </div>
             <p className="text-[10px] text-[#788782]">
-              予定をドラッグして別の日へ移動できます（下のタスク右端ハンドルからも移動可）
+              左右スワイプで前後の月に移動・予定を長押しドラッグで日付移動できます
             </p>
           </div>
         </section>

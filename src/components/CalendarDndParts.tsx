@@ -65,6 +65,58 @@ export function DroppableDayCell({
   );
 }
 
+interface StaticCalendarPillProps {
+  item: DayOccurrenceItem;
+  color: string;
+}
+
+/**
+ * Lightweight non-draggable pill used for adjacent month preview panels
+ * in the horizontal month carousel (avoids duplicate dnd-kit IDs).
+ */
+export function StaticCalendarPill({ item, color }: StaticCalendarPillProps) {
+  const { occurrence, task } = item;
+
+  if (occurrence.status === 'done') {
+    return (
+      <div
+        className="flex items-center gap-0.5 truncate rounded px-1 py-px text-[9px] leading-tight text-[#5c6b66] line-through opacity-75"
+        style={{
+          backgroundColor: `${color}18`,
+          borderLeft: `2px solid ${color}`,
+        }}
+      >
+        <Check className="h-2.5 w-2.5 shrink-0 text-teal-700" />
+        <span className="truncate">{task.name}</span>
+      </div>
+    );
+  }
+
+  if (occurrence.status === 'missed') {
+    return (
+      <div className="flex items-center gap-0.5 truncate rounded border border-dashed border-amber-500/80 bg-amber-50/90 px-1 py-px text-[9px] font-medium leading-tight text-amber-900">
+        <span
+          className="h-1.5 w-1.5 shrink-0 rounded-full"
+          style={{ backgroundColor: color }}
+        />
+        <span className="truncate">{task.name}</span>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="truncate rounded px-1 py-px text-[9px] font-semibold leading-tight text-teal-950"
+      style={{
+        backgroundColor: `${color}22`,
+        borderLeft: `2px solid ${color}`,
+      }}
+    >
+      {task.name}
+    </div>
+  );
+}
+
 interface DraggableCalendarPillProps {
   item: DayOccurrenceItem;
   color: string;

@@ -4,5 +4,6 @@ export * from './scheduler';
 export * from './today';
 export * from './mutations';
 export * from './calendarGrid';
+export * from './calendarSwipe';
 export * from './occurrenceActions';
 export * from './notifications';

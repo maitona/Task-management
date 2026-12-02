@@ -31,7 +31,13 @@
    ```powershell
    npx wrangler secret put AUTH_TOKEN
    ```
-6. Worker をデプロイします：
+6. **（推奨・429エラー対策）** `ntfy.sh` の無料アカウントを作成して Access Token を発行し、Worker に登録します：
+   - https://ntfy.sh/app → 左メニュー「Sign up（無料）」でアカウント作成 → **Account → Access tokens → Generate access token**（`tk_...` で始まる文字列をコピー）
+   - 以下を実行して `tk_...` を登録（Cloudflare の共有IP制限による `429` エラーを防ぎます）：
+     ```powershell
+     npx wrangler secret put NTFY_TOKEN
+     ```
+7. Worker をデプロイします：
    ```powershell
    npx wrangler deploy
    ```

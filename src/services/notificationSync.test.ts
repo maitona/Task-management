@@ -148,13 +148,18 @@ describe('Cloudflare Worker (worker/index.mjs)', () => {
     expect(ntfyFetch).not.toHaveBeenCalled();
 
     // Matching time slot (07:31 JST -> 07:30 slot) -> sends exactly 1 summary notification
+    const envWithNtfyToken = { ...env, NTFY_TOKEN: 'tk_test_token_123' };
     const rSend = await handleScheduled(
-      env,
+      envWithNtfyToken,
       new Date('2026-12-01T22:31:00Z'),
       ntfyFetch,
     );
     expect(rSend.sent).toBe(true);
     expect(ntfyFetch).toHaveBeenCalledTimes(1);
+    const [, ntfyInit] = ntfyFetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect((ntfyInit.headers as Record<string, string>).Authorization).toBe(
+      'Bearer tk_test_token_123',
+    );
 
     // Second trigger same day -> deduplicated via lastSentDate
     const rDup = await handleScheduled(

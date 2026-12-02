@@ -456,7 +456,7 @@ export function SettingsScreen() {
 
           {(notifyFeedback || syncState.error) && (
             <p
-              className={`rounded-xl px-3.5 py-2.5 text-xs font-medium ${
+              className={`break-words [overflow-wrap:anywhere] rounded-xl px-3.5 py-2.5 text-xs font-medium ${
                 notifyFeedback?.type === 'success'
                   ? 'bg-teal-50 text-teal-800'
                   : 'bg-red-50 text-red-700'

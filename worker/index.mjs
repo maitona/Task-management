@@ -79,14 +79,19 @@ function isAuthorized(request, env) {
 }
 
 export async function publishToNtfy(
-  { topic, title, message, click = APP_URL },
+  { topic, title, message, click = APP_URL, ntfyToken = '' },
   fetchImpl = fetch,
 ) {
+  const headers = {
+    'Content-Type': 'application/json; charset=utf-8',
+  };
+  if (ntfyToken && typeof ntfyToken === 'string' && ntfyToken.trim().length > 0) {
+    headers.Authorization = `Bearer ${ntfyToken.trim()}`;
+  }
+
   const res = await fetchImpl(NTFY_ENDPOINT, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json; charset=utf-8',
-    },
+    headers,
     body: JSON.stringify({
       topic,
       title,
@@ -141,6 +146,7 @@ export async function handleScheduled(env, now = new Date(), fetchImpl = fetch) 
       topic: schedule.ntfyTopic,
       title: 'めぐり',
       message,
+      ntfyToken: env?.NTFY_TOKEN || '',
     },
     fetchImpl,
   );
@@ -217,6 +223,7 @@ export default {
           topic,
           title: 'めぐり（テスト通知）',
           message: `テスト通知です！タスクがある日は ${notifyTime} にまとめ通知が届きます。`,
+          ntfyToken: env?.NTFY_TOKEN || '',
         });
         return jsonResponse({ ok: true }, 200, origin);
       } catch (err) {

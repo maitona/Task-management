@@ -12,4 +12,4 @@ crons = ["*/15 * * * *"]
 # 下の id を `npx wrangler kv namespace create MEGURI_KV` で発行された ID に書き換えてください
 [[kv_namespaces]]
 binding = "MEGURI_KV"
-id = "YOUR_KV_NAMESPACE_ID"
+id = "047ecaab88e6423c9171fc7fac6ab106"

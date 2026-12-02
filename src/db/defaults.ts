@@ -28,4 +28,5 @@ export const DEFAULT_SETTINGS: Settings = {
   workerUrl: '',
   workerToken: '',
   ntfyTopic: '',
+  theme: 'system',
 };

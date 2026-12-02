@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root {
@@ -9,6 +10,16 @@
     --ink-secondary: #5c6b66;
     --accent-primary: #0f766e;
     --accent-soft: #e6f4f1;
+  }
+
+  :root.dark {
+    color-scheme: dark;
+    --bg-canvas: #0f1716;
+    --bg-surface: #162120;
+    --ink-primary: #e8f0ee;
+    --ink-secondary: #94a8a3;
+    --accent-primary: #14b8a6;
+    --accent-soft: #13312e;
   }
 
   html,

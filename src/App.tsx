@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CalendarDays, CheckCircle2, Plus, Settings } from 'lucide-react';
 import { CalendarScreen } from './components/CalendarScreen';
 import { OccurrenceBottomSheet } from './components/OccurrenceBottomSheet';
@@ -9,6 +9,7 @@ import { toDateString, type DayOccurrenceItem } from './logic';
 import { useAppData } from './store/AppDataContext';
 import type { DateString, Task, TaskKind } from './types/domain';
 import { formatJapaneseDate } from './utils/pwa';
+import { applyThemeToDocument, getAppVersionInfo } from './utils/theme';
 
 type TabKey = 'today' | 'calendar' | 'settings';
 
@@ -35,16 +36,38 @@ export function App() {
 
   const { ready, error, tasks, genres, settings, saveTask, removeTask } = useAppData();
   const todayLabel = formatJapaneseDate(new Date());
+  const versionInfo = useMemo(() => getAppVersionInfo(), []);
+  const themeMode = settings.theme ?? 'system';
+
+  // Apply light / dark / system theme and react to OS appearance changes
+  useEffect(() => {
+    applyThemeToDocument(themeMode);
+
+    if (
+      themeMode !== 'system' ||
+      typeof window === 'undefined' ||
+      typeof window.matchMedia !== 'function'
+    ) {
+      return;
+    }
+
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const handleChange = () => applyThemeToDocument('system');
+    mq.addEventListener('change', handleChange);
+    return () => mq.removeEventListener('change', handleChange);
+  }, [themeMode]);
 
   const genreMap = useMemo(
     () => new Map(genres.map((g) => [g.id, g])),
     [genres],
   );
 
-  const openCreateSheet = (options: {
-    initialDate?: DateString;
-    initialKind?: TaskKind;
-  } = {}) => {
+  const openCreateSheet = (
+    options: {
+      initialDate?: DateString;
+      initialKind?: TaskKind;
+    } = {},
+  ) => {
     setEditingTask(null);
     setEditorCreateOptions(options);
     setEditorOpen(true);
@@ -63,8 +86,8 @@ export function App() {
   };
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col bg-[#f7f6f2] text-[#1c2422]">
-      <header className="safe-top sticky top-0 z-10 border-b border-teal-950/8 bg-[#f7f6f2]/95 px-5 pb-3 backdrop-blur">
+    <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col bg-[#f7f6f2] text-[#1c2422] transition-colors dark:bg-[#0f1716] dark:text-[#e8f0ee]">
+      <header className="safe-top sticky top-0 z-10 border-b border-teal-950/8 bg-[#f7f6f2]/95 px-5 pb-3 backdrop-blur dark:border-teal-100/10 dark:bg-[#0f1716]/95">
         <div className="flex items-baseline justify-between">
           <div className="flex items-center gap-2">
             <img
@@ -72,15 +95,22 @@ export function App() {
               alt="めぐり"
               className="h-7 w-7 rounded-lg shadow-xs"
             />
-            <h1 className="text-xl font-bold tracking-tight text-teal-950">めぐり</h1>
+            <h1 className="text-xl font-bold tracking-tight text-teal-950 dark:text-[#e8f0ee]">
+              めぐり
+            </h1>
+            <span className="rounded-md bg-teal-950/6 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-[#5c6b66] dark:bg-teal-100/10 dark:text-[#94a8a3]">
+              v{versionInfo.version}
+            </span>
           </div>
-          <span className="text-sm font-medium text-[#5c6b66]">{todayLabel}</span>
+          <span className="text-sm font-medium text-[#5c6b66] dark:text-[#94a8a3]">
+            {todayLabel}
+          </span>
         </div>
       </header>
 
       <main className="flex-1 space-y-4 px-4 pt-4 pb-32">
         {error && (
-          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/35 dark:bg-red-950/45 dark:text-red-300">
             {error}
           </div>
         )}
@@ -99,12 +129,12 @@ export function App() {
         {activeTab === 'calendar' && (
           <div className="space-y-3">
             {calendarFeedback && (
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-teal-700/15 bg-teal-50 px-3.5 py-2.5 text-xs font-semibold text-teal-900">
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-teal-700/15 bg-teal-50 px-3.5 py-2.5 text-xs font-semibold text-teal-900 dark:border-teal-400/20 dark:bg-teal-950/60 dark:text-teal-200">
                 <span>{calendarFeedback}</span>
                 <button
                   type="button"
                   onClick={() => setCalendarFeedback(null)}
-                  className="shrink-0 text-[11px] font-bold text-teal-700"
+                  className="shrink-0 text-[11px] font-bold text-teal-700 dark:text-teal-300"
                 >
                   閉じる
                 </button>
@@ -141,7 +171,7 @@ export function App() {
               )
             }
             aria-label="新しいタスク・予定を追加"
-            className="pointer-events-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-teal-700 text-white shadow-lg shadow-teal-950/20 active:scale-95 active:bg-teal-800"
+            className="pointer-events-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-teal-700 text-white shadow-lg shadow-teal-950/20 active:scale-95 active:bg-teal-800 dark:bg-teal-600 dark:shadow-black/40 dark:active:bg-teal-500"
           >
             <Plus className="h-7 w-7" strokeWidth={2.5} />
           </button>
@@ -150,7 +180,7 @@ export function App() {
 
       <nav
         aria-label="メインナビゲーション"
-        className="safe-bottom fixed inset-x-0 bottom-0 z-20 border-t border-teal-950/10 bg-white/95 backdrop-blur"
+        className="safe-bottom fixed inset-x-0 bottom-0 z-20 border-t border-teal-950/10 bg-white/95 backdrop-blur dark:border-teal-100/10 dark:bg-[#162120]/95"
       >
         <div className="mx-auto grid max-w-md grid-cols-3 px-2 pt-2">
           {TABS.map(({ key, label, icon: Icon }) => {
@@ -163,8 +193,8 @@ export function App() {
                 aria-current={isActive ? 'page' : undefined}
                 className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-xs font-semibold transition-colors ${
                   isActive
-                    ? 'bg-teal-50 text-teal-800'
-                    : 'text-[#5c6b66] active:bg-teal-950/5'
+                    ? 'bg-teal-50 text-teal-800 dark:bg-teal-900/50 dark:text-teal-200'
+                    : 'text-[#5c6b66] active:bg-teal-950/5 dark:text-[#94a8a3] dark:active:bg-teal-100/5'
                 }`}
               >
                 <Icon className="h-5 w-5" strokeWidth={isActive ? 2.4 : 2} />

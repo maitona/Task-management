@@ -9,6 +9,8 @@ export type ShiftMode = 'once' | 'shift' | 'ask';
 
 export type MissedMode = 'carry' | 'drop';
 
+export type ThemeMode = 'system' | 'light' | 'dark';
+
 export interface ScheduleSegment {
   /** Base anchor date for equal-interval calculation (YYYY-MM-DD) */
   anchorDate: DateString;
@@ -64,6 +66,7 @@ export interface Settings {
   workerUrl: string;
   workerToken: string;
   ntfyTopic: string;
+  theme?: ThemeMode;
 }
 
 export type OccurrenceStatus = 'scheduled' | 'done' | 'missed';

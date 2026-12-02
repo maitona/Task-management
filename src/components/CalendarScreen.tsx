@@ -87,7 +87,7 @@ function MonthGridPanel({
 }: MonthGridPanelProps) {
   return (
     <div
-      className={`grid w-full grid-cols-7 divide-x divide-y divide-teal-950/8 ${positionClass}`}
+      className={`grid w-full grid-cols-7 divide-x divide-y divide-teal-950/8 dark:divide-teal-100/10 ${positionClass}`}
       aria-hidden={!interactive}
     >
       {grid.cells.map((cell) => {
@@ -103,14 +103,14 @@ function MonthGridPanel({
               <span
                 className={`flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] font-bold tabular-nums ${
                   isToday
-                    ? 'bg-teal-700 text-white'
+                    ? 'bg-teal-700 text-white dark:bg-teal-500 dark:text-[#0b1312]'
                     : !cell.inCurrentMonth
-                      ? 'text-[#9aa7a2]'
+                      ? 'text-[#9aa7a2] dark:text-[#526560]'
                       : cell.weekday === 0
-                        ? 'text-red-600'
+                        ? 'text-red-600 dark:text-rose-400'
                         : cell.weekday === 6
-                          ? 'text-blue-600'
-                          : 'text-teal-950'
+                          ? 'text-blue-600 dark:text-sky-400'
+                          : 'text-teal-950 dark:text-[#e8f0ee]'
                 }`}
               >
                 {cell.dayOfMonth}
@@ -138,7 +138,7 @@ function MonthGridPanel({
                 );
               })}
               {overflowCount > 0 && (
-                <div className="px-1 text-[9px] font-bold text-[#5c6b66]">
+                <div className="px-1 text-[9px] font-bold text-[#5c6b66] dark:text-[#94a8a3]">
                   +{overflowCount}件
                 </div>
               )}
@@ -151,7 +151,9 @@ function MonthGridPanel({
             <div
               key={`${grid.year}-${grid.month}-${cell.date}`}
               className={`flex min-h-[78px] select-none flex-col items-stretch justify-start p-1 text-left ${
-                cell.inCurrentMonth ? 'bg-white' : 'bg-[#f7f6f2]/50'
+                cell.inCurrentMonth
+                  ? 'bg-white dark:bg-[#162120]'
+                  : 'bg-[#f7f6f2]/50 dark:bg-[#111b1a]'
               }`}
             >
               {cellBody}
@@ -651,9 +653,9 @@ export function CalendarScreen({
     >
       <div className="space-y-3.5">
         {/* 1. Top Genre Toggle Buttons */}
-        <section className="rounded-2xl border border-teal-900/10 bg-white p-3.5 shadow-xs">
+        <section className="rounded-2xl border border-teal-900/10 bg-white p-3.5 shadow-xs dark:border-teal-100/10 dark:bg-[#162120]">
           <div className="mb-2 flex items-center justify-between px-0.5">
-            <span className="text-[11px] font-bold tracking-wide text-[#5c6b66]">
+            <span className="text-[11px] font-bold tracking-wide text-[#5c6b66] dark:text-[#94a8a3]">
               {filterModeLabel}
             </span>
           </div>
@@ -664,8 +666,8 @@ export function CalendarScreen({
               aria-pressed={effectiveSelectedGenreIds === null}
               className={`min-h-10 rounded-xl border px-3 text-xs font-bold transition-colors ${
                 effectiveSelectedGenreIds === null
-                  ? 'border-teal-800 bg-teal-700 text-white shadow-2xs'
-                  : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50'
+                  ? 'border-teal-800 bg-teal-700 text-white shadow-2xs dark:border-teal-500 dark:bg-teal-600'
+                  : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
               }`}
             >
               すべて
@@ -683,7 +685,7 @@ export function CalendarScreen({
                   className={`flex min-h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors ${
                     isSelected
                       ? 'border-transparent text-white shadow-2xs'
-                      : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50'
+                      : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
                   }`}
                   style={isSelected ? { backgroundColor: genre.color } : undefined}
                 >
@@ -702,7 +704,7 @@ export function CalendarScreen({
 
         {/* Drag Active Guide Banner */}
         {activeDragItem && (
-          <div className="flex items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-bold text-white shadow-sm">
+          <div className="flex items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-bold text-white shadow-sm dark:bg-teal-600">
             <Move className="h-3.5 w-3.5" />
             <span>
               「{activeDragItem.task.name}」を移動先の日付にドロップしてください
@@ -711,27 +713,27 @@ export function CalendarScreen({
         )}
 
         {/* 2. Month Calendar Card */}
-        <section className="overflow-hidden rounded-2xl border border-teal-900/10 bg-white shadow-xs">
+        <section className="overflow-hidden rounded-2xl border border-teal-900/10 bg-white shadow-xs dark:border-teal-100/10 dark:bg-[#162120]">
           {/* Month Navigation Header */}
-          <div className="flex items-center justify-between border-b border-teal-950/8 px-3 py-2.5">
+          <div className="flex items-center justify-between border-b border-teal-950/8 px-3 py-2.5 dark:border-teal-100/10">
             <button
               type="button"
               onClick={() => animateMonthStep(-1)}
               aria-label="前の月"
-              className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#f7f6f2] text-teal-900 active:bg-teal-50"
+              className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#f7f6f2] text-teal-900 active:bg-teal-50 dark:bg-[#1e2c2a] dark:text-teal-200 dark:active:bg-[#243634]"
             >
               <ChevronLeft className="h-5 w-5" />
             </button>
 
             <div className="flex items-center gap-2">
-              <h2 className="text-base font-bold tabular-nums text-teal-950">
+              <h2 className="text-base font-bold tabular-nums text-teal-950 dark:text-[#e8f0ee]">
                 {viewYM.year}年{viewYM.month}月
               </h2>
               {!isCurrentMonth && (
                 <button
                   type="button"
                   onClick={handleJumpToday}
-                  className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-teal-50 px-2.5 text-[11px] font-bold text-teal-800 active:bg-teal-100"
+                  className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-teal-50 px-2.5 text-[11px] font-bold text-teal-800 active:bg-teal-100 dark:bg-teal-900/50 dark:text-teal-200 dark:active:bg-teal-900/70"
                 >
                   <RotateCcw className="h-3 w-3" />
                   今月
@@ -743,23 +745,23 @@ export function CalendarScreen({
               type="button"
               onClick={() => animateMonthStep(1)}
               aria-label="次の月"
-              className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#f7f6f2] text-teal-900 active:bg-teal-50"
+              className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#f7f6f2] text-teal-900 active:bg-teal-50 dark:bg-[#1e2c2a] dark:text-teal-200 dark:active:bg-[#243634]"
             >
               <ChevronRight className="h-5 w-5" />
             </button>
           </div>
 
           {/* Weekday Headers */}
-          <div className="grid grid-cols-7 border-b border-teal-950/8 bg-[#f7f6f2]/70 py-1.5 text-center text-[11px] font-bold">
+          <div className="grid grid-cols-7 border-b border-teal-950/8 bg-[#f7f6f2]/70 py-1.5 text-center text-[11px] font-bold dark:border-teal-100/10 dark:bg-[#121c1b]">
             {WEEKDAY_HEADERS.map((label, idx) => (
               <div
                 key={label}
                 className={
                   idx === 0
-                    ? 'text-red-600'
+                    ? 'text-red-600 dark:text-rose-400'
                     : idx === 6
-                      ? 'text-blue-600'
-                      : 'text-[#5c6b66]'
+                      ? 'text-blue-600 dark:text-sky-400'
+                      : 'text-[#5c6b66] dark:text-[#94a8a3]'
                 }
               >
                 {label}
@@ -817,46 +819,46 @@ export function CalendarScreen({
           </div>
 
           {/* Visual Legend + Swipe & D&D Hint */}
-          <div className="space-y-1 border-t border-teal-950/8 bg-[#f7f6f2]/60 px-3 py-2 text-center text-[11px] text-[#5c6b66]">
+          <div className="space-y-1 border-t border-teal-950/8 bg-[#f7f6f2]/60 px-3 py-2 text-center text-[11px] text-[#5c6b66] dark:border-teal-100/10 dark:bg-[#121c1b] dark:text-[#94a8a3]">
             <div className="flex items-center justify-center gap-4">
               <span className="inline-flex items-center gap-1">
-                <span className="h-2.5 w-2.5 rounded-xs bg-teal-700/25 ring-1 ring-teal-700" />
+                <span className="h-2.5 w-2.5 rounded-xs bg-teal-700/25 ring-1 ring-teal-700 dark:bg-teal-400/25 dark:ring-teal-400" />
                 予定
               </span>
               <span className="inline-flex items-center gap-1">
-                <Check className="h-3 w-3 text-teal-700" />
+                <Check className="h-3 w-3 text-teal-700 dark:text-teal-400" />
                 完了
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="h-2.5 w-2.5 rounded-xs border border-dashed border-amber-600 bg-amber-50" />
+                <span className="h-2.5 w-2.5 rounded-xs border border-dashed border-amber-600 bg-amber-50 dark:border-amber-400/70 dark:bg-amber-950/60" />
                 未実施
               </span>
             </div>
-            <p className="text-[10px] text-[#788782]">
+            <p className="text-[10px] text-[#788782] dark:text-[#7c928d]">
               左右スワイプで前後の月に移動・予定を長押しドラッグで日付移動できます
             </p>
           </div>
         </section>
 
         {/* 3. Selected Day Detail List */}
-        <section className="rounded-2xl border border-teal-900/10 bg-white p-4 shadow-xs">
+        <section className="rounded-2xl border border-teal-900/10 bg-white p-4 shadow-xs dark:border-teal-100/10 dark:bg-[#162120]">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-teal-950">
+            <h3 className="text-sm font-bold text-teal-950 dark:text-[#e8f0ee]">
               {formatJapaneseFullDay(selectedDate)}
               {selectedDate === today && (
-                <span className="ml-2 rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-bold text-teal-800">
+                <span className="ml-2 rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-bold text-teal-800 dark:bg-teal-900/50 dark:text-teal-200">
                   今日
                 </span>
               )}
             </h3>
             <div className="flex items-center gap-2">
-              <span className="text-xs font-medium text-[#5c6b66]">
+              <span className="text-xs font-medium text-[#5c6b66] dark:text-[#94a8a3]">
                 {selectedDayItems.length}件
               </span>
               <button
                 type="button"
                 onClick={() => onAddSingleForDate(selectedDate)}
-                className="inline-flex min-h-8 items-center gap-1 rounded-xl border border-teal-700/25 bg-teal-50 px-2.5 text-[11px] font-bold text-teal-800 active:bg-teal-100"
+                className="inline-flex min-h-8 items-center gap-1 rounded-xl border border-teal-700/25 bg-teal-50 px-2.5 text-[11px] font-bold text-teal-800 active:bg-teal-100 dark:border-teal-400/30 dark:bg-teal-950/60 dark:text-teal-200 dark:active:bg-teal-900/60"
               >
                 <Plus className="h-3.5 w-3.5" />
                 予定追加
@@ -865,7 +867,7 @@ export function CalendarScreen({
           </div>
 
           {selectedDayItems.length === 0 ? (
-            <p className="mt-3 rounded-xl bg-[#f7f6f2] px-3.5 py-4 text-center text-xs text-[#5c6b66]">
+            <p className="mt-3 rounded-xl bg-[#f7f6f2] px-3.5 py-4 text-center text-xs text-[#5c6b66] dark:bg-[#1e2c2a] dark:text-[#94a8a3]">
               この日の表示対象タスクはありません
             </p>
           ) : (
@@ -886,7 +888,7 @@ export function CalendarScreen({
       {/* Floating Drag Preview */}
       <DragOverlay dropAnimation={null}>
         {activeDragItem ? (
-          <div className="flex items-center gap-2 rounded-xl border border-teal-700/30 bg-white px-3 py-2 text-xs font-bold text-teal-950 shadow-xl">
+          <div className="flex items-center gap-2 rounded-xl border border-teal-700/30 bg-white px-3 py-2 text-xs font-bold text-teal-950 shadow-xl dark:border-teal-400/35 dark:bg-[#1e2c2a] dark:text-[#e8f0ee]">
             <span
               className="h-3 w-3 shrink-0 rounded-full"
               style={{

@@ -10,6 +10,7 @@ import type {
   Task,
   TaskKind,
   TaskMove,
+  ThemeMode,
 } from '../types/domain';
 import { db as defaultDb, type MeguriDatabase } from './database';
 import { DEFAULT_SETTINGS } from './defaults';
@@ -43,6 +44,7 @@ const PERIOD_UNITS = new Set<PeriodUnit>(['day', 'week', 'month']);
 const TASK_KINDS = new Set<TaskKind>(['recurring', 'single']);
 const SHIFT_MODES = new Set<ShiftMode>(['once', 'shift', 'ask']);
 const MISSED_MODES = new Set<MissedMode>(['carry', 'drop']);
+const THEME_MODES = new Set<ThemeMode>(['system', 'light', 'dark']);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -263,6 +265,12 @@ function validateSettings(raw: unknown): Settings | string {
     return '通知連携設定（workerUrl / workerToken / ntfyTopic）は文字列である必要があります。';
   }
 
+  const theme =
+    raw.theme === undefined ? (DEFAULT_SETTINGS.theme ?? 'system') : raw.theme;
+  if (!THEME_MODES.has(theme as ThemeMode)) {
+    return 'テーマ設定（theme）が不正です。';
+  }
+
   return {
     notifyTime,
     defaultShiftMode: defaultShiftMode as ShiftMode,
@@ -271,6 +279,7 @@ function validateSettings(raw: unknown): Settings | string {
     workerUrl,
     workerToken,
     ntfyTopic,
+    theme: theme as ThemeMode,
   };
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
   Bell,
   BellOff,
@@ -7,11 +7,15 @@ import {
   Download,
   Eye,
   EyeOff,
+  Info,
+  Monitor,
+  Moon,
   Palette,
   Plus,
   RefreshCw,
   Send,
   SlidersHorizontal,
+  Sun,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -24,10 +28,17 @@ import {
   unsubscribeDeviceForWebPush,
 } from '../services/notificationSync';
 import { useAppData } from '../store/AppDataContext';
-import type { Genre, MissedMode, ShiftMode } from '../types/domain';
+import type { Genre, MissedMode, ShiftMode, ThemeMode } from '../types/domain';
+import { checkForAppUpdate, getAppVersionInfo } from '../utils/theme';
 import { createId, stepTimeString } from '../utils/time';
 
 const TIME_PRESETS = ['07:00', '07:30', '08:00', '21:00'] as const;
+
+const THEME_OPTIONS: { value: ThemeMode; label: string; icon: typeof Monitor }[] = [
+  { value: 'system', label: '端末に合わせる', icon: Monitor },
+  { value: 'light', label: 'ライト', icon: Sun },
+  { value: 'dark', label: 'ダーク', icon: Moon },
+];
 
 const SHIFT_OPTIONS: { value: ShiftMode; label: string }[] = [
   { value: 'once', label: 'この回だけ' },
@@ -62,6 +73,13 @@ export function SettingsScreen() {
     exportJson,
     importJson,
   } = useAppData();
+
+  const versionInfo = useMemo(() => getAppVersionInfo(), []);
+  const currentTheme: ThemeMode = settings.theme ?? 'system';
+
+  // App update check state
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateMessage, setUpdateMessage] = useState<string | null>(null);
 
   // Notification connection draft fields
   const [workerUrlDraft, setWorkerUrlDraft] = useState(settings.workerUrl);
@@ -110,6 +128,23 @@ export function SettingsScreen() {
     workerUrl: workerUrlDraft.trim(),
     workerToken: workerTokenDraft.trim(),
   });
+
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true);
+    setUpdateMessage(null);
+    try {
+      const result = await checkForAppUpdate();
+      if (result === 'up-to-date') {
+        setUpdateMessage('現在お使いのバージョンが最新です。');
+      } else if (result === 'unsupported') {
+        setUpdateMessage('最新版を取得するため画面を再読み込みしてください。');
+      }
+    } catch {
+      setUpdateMessage('更新の確認に失敗しました。通信状態を確認してください。');
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
 
   const handleEnableDevicePush = async () => {
     setNotifyBusy(true);
@@ -305,22 +340,57 @@ export function SettingsScreen() {
 
   return (
     <div className="space-y-4">
+      {/* 0. Appearance / Theme */}
+      <section className="rounded-2xl border border-teal-900/10 bg-white p-5 shadow-xs dark:border-teal-100/10 dark:bg-[#162120]">
+        <div className="flex items-center gap-2">
+          <Moon className="h-4 w-4 text-teal-700 dark:text-teal-400" />
+          <h2 className="text-base font-bold text-teal-950 dark:text-[#e8f0ee]">
+            外観（テーマ）
+          </h2>
+        </div>
+
+        <div className="mt-3.5 grid grid-cols-3 gap-2">
+          {THEME_OPTIONS.map((opt) => {
+            const selected = currentTheme === opt.value;
+            const Icon = opt.icon;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => void updateSettings({ ...settings, theme: opt.value })}
+                aria-pressed={selected}
+                className={`flex min-h-13 flex-col items-center justify-center gap-1 rounded-xl border px-2 py-2 text-xs font-bold transition-colors ${
+                  selected
+                    ? 'border-teal-800 bg-teal-700 text-white shadow-2xs dark:border-teal-500 dark:bg-teal-600'
+                    : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                <span>{opt.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
       {/* 1. Summary Notification Time & Web Push Integration */}
-      <section className="rounded-2xl border border-teal-900/10 bg-white p-5 shadow-xs">
+      <section className="rounded-2xl border border-teal-900/10 bg-white p-5 shadow-xs dark:border-teal-100/10 dark:bg-[#162120]">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Bell className="h-4 w-4 text-teal-700" />
-            <h2 className="text-base font-bold text-teal-950">まとめ通知</h2>
+            <Bell className="h-4 w-4 text-teal-700 dark:text-teal-400" />
+            <h2 className="text-base font-bold text-teal-950 dark:text-[#e8f0ee]">
+              まとめ通知
+            </h2>
           </div>
-          <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#f7f6f2] p-1">
+          <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#f7f6f2] p-1 dark:bg-[#1e2c2a]">
             <button
               type="button"
               onClick={() => void updateSettings({ ...settings, notifyEnabled: true })}
               aria-pressed={settings.notifyEnabled}
               className={`min-h-9 rounded-lg px-3 text-xs font-bold transition-colors ${
                 settings.notifyEnabled
-                  ? 'bg-teal-700 text-white shadow-2xs'
-                  : 'text-[#5c6b66]'
+                  ? 'bg-teal-700 text-white shadow-2xs dark:bg-teal-600'
+                  : 'text-[#5c6b66] dark:text-[#94a8a3]'
               }`}
             >
               ON
@@ -331,8 +401,8 @@ export function SettingsScreen() {
               aria-pressed={!settings.notifyEnabled}
               className={`min-h-9 rounded-lg px-3 text-xs font-bold transition-colors ${
                 !settings.notifyEnabled
-                  ? 'bg-teal-900/15 text-teal-950'
-                  : 'text-[#5c6b66]'
+                  ? 'bg-teal-900/15 text-teal-950 dark:bg-teal-100/15 dark:text-[#e8f0ee]'
+                  : 'text-[#5c6b66] dark:text-[#94a8a3]'
               }`}
             >
               OFF
@@ -341,8 +411,8 @@ export function SettingsScreen() {
         </div>
 
         {/* Time Stepper (15-min increments) */}
-        <div className="mt-4 rounded-xl bg-[#f7f6f2] p-4">
-          <div className="text-center text-3xl font-bold tracking-wider tabular-nums text-teal-950">
+        <div className="mt-4 rounded-xl bg-[#f7f6f2] p-4 dark:bg-[#1e2c2a]">
+          <div className="text-center text-3xl font-bold tracking-wider tabular-nums text-teal-950 dark:text-[#e8f0ee]">
             {settings.notifyTime}
           </div>
           <div className="mt-3 grid grid-cols-4 gap-2">
@@ -361,7 +431,7 @@ export function SettingsScreen() {
                     notifyTime: stepTimeString(settings.notifyTime, btn.delta),
                   })
                 }
-                className="min-h-11 rounded-xl border border-teal-900/15 bg-white text-xs font-bold text-teal-900 shadow-2xs active:bg-teal-50"
+                className="min-h-11 rounded-xl border border-teal-900/15 bg-white text-xs font-bold text-teal-900 shadow-2xs active:bg-teal-50 dark:border-teal-100/15 dark:bg-[#162120] dark:text-teal-200 dark:active:bg-[#243634]"
               >
                 {btn.label}
               </button>
@@ -378,8 +448,8 @@ export function SettingsScreen() {
                   aria-pressed={selected}
                   className={`min-h-9 rounded-xl border text-xs font-semibold tabular-nums ${
                     selected
-                      ? 'border-teal-800 bg-teal-700 text-white'
-                      : 'border-teal-950/10 bg-white/80 text-[#5c6b66] active:bg-teal-50'
+                      ? 'border-teal-800 bg-teal-700 text-white dark:border-teal-500 dark:bg-teal-600'
+                      : 'border-teal-950/10 bg-white/80 text-[#5c6b66] active:bg-teal-50 dark:border-teal-100/12 dark:bg-[#162120]/80 dark:text-[#94a8a3] dark:active:bg-[#243634]'
                   }`}
                 >
                   {preset}
@@ -390,22 +460,22 @@ export function SettingsScreen() {
         </div>
 
         {/* Cloudflare Worker + Web Push Settings */}
-        <div className="mt-4 space-y-3 border-t border-teal-950/10 pt-4">
+        <div className="mt-4 space-y-3 border-t border-teal-950/10 pt-4 dark:border-teal-100/10">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold text-teal-950">
+            <span className="text-xs font-bold text-teal-950 dark:text-[#e8f0ee]">
               プッシュ通知連携（Web Push）
             </span>
             <span
               className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
                 syncState.status === 'synced'
-                  ? 'bg-teal-50 text-teal-800'
+                  ? 'bg-teal-50 text-teal-800 dark:bg-teal-900/50 dark:text-teal-200'
                   : syncState.status === 'error'
-                    ? 'bg-red-50 text-red-700'
+                    ? 'bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300'
                     : deviceSubscribed
-                      ? 'bg-teal-50 text-teal-800'
+                      ? 'bg-teal-50 text-teal-800 dark:bg-teal-900/50 dark:text-teal-200'
                       : configured
-                        ? 'bg-[#f7f6f2] text-[#4b5a55]'
-                        : 'bg-amber-50 text-amber-800'
+                        ? 'bg-[#f7f6f2] text-[#4b5a55] dark:bg-[#1e2c2a] dark:text-[#94a8a3]'
+                        : 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-200'
               }`}
             >
               {syncState.status === 'syncing'
@@ -425,7 +495,7 @@ export function SettingsScreen() {
           <div className="space-y-1">
             <label
               htmlFor="worker-url-input"
-              className="block text-[11px] font-bold text-[#5c6b66]"
+              className="block text-[11px] font-bold text-[#5c6b66] dark:text-[#94a8a3]"
             >
               Cloudflare Worker URL
             </label>
@@ -435,14 +505,14 @@ export function SettingsScreen() {
               value={workerUrlDraft}
               onChange={(e) => setWorkerUrlDraft(e.target.value)}
               placeholder="https://meguri-notify.your-subdomain.workers.dev"
-              className="min-h-11 w-full rounded-xl border border-teal-900/15 bg-[#f7f6f2] px-3.5 text-xs text-teal-950 placeholder:text-[#8c9b96] focus:border-teal-700 focus:bg-white focus:outline-none"
+              className="min-h-11 w-full rounded-xl border border-teal-900/15 bg-[#f7f6f2] px-3.5 text-xs text-teal-950 placeholder:text-[#8c9b96] focus:border-teal-700 focus:bg-white focus:outline-none dark:border-teal-100/15 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:placeholder:text-[#617570] dark:focus:border-teal-400 dark:focus:bg-[#162120]"
             />
           </div>
 
           <div className="space-y-1">
             <label
               htmlFor="worker-token-input"
-              className="block text-[11px] font-bold text-[#5c6b66]"
+              className="block text-[11px] font-bold text-[#5c6b66] dark:text-[#94a8a3]"
             >
               秘密の認証トークン（AUTH_TOKEN）
             </label>
@@ -453,13 +523,13 @@ export function SettingsScreen() {
                 value={workerTokenDraft}
                 onChange={(e) => setWorkerTokenDraft(e.target.value)}
                 placeholder="Worker に設定した秘密文字列"
-                className="min-h-11 min-w-0 flex-1 rounded-xl border border-teal-900/15 bg-[#f7f6f2] px-3.5 text-xs text-teal-950 placeholder:text-[#8c9b96] focus:border-teal-700 focus:bg-white focus:outline-none"
+                className="min-h-11 min-w-0 flex-1 rounded-xl border border-teal-900/15 bg-[#f7f6f2] px-3.5 text-xs text-teal-950 placeholder:text-[#8c9b96] focus:border-teal-700 focus:bg-white focus:outline-none dark:border-teal-100/15 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:placeholder:text-[#617570] dark:focus:border-teal-400 dark:focus:bg-[#162120]"
               />
               <button
                 type="button"
                 onClick={() => setShowToken((prev) => !prev)}
                 aria-label={showToken ? 'トークンを隠す' : 'トークンを表示'}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-teal-900/15 bg-[#f7f6f2] text-[#4b5a55] active:bg-teal-50"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-teal-900/15 bg-[#f7f6f2] text-[#4b5a55] active:bg-teal-50 dark:border-teal-100/15 dark:bg-[#1e2c2a] dark:text-[#94a8a3] dark:active:bg-[#243634]"
               >
                 {showToken ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
@@ -472,7 +542,7 @@ export function SettingsScreen() {
               type="button"
               disabled={notifyBusy || !webPushAvailable}
               onClick={() => void handleEnableDevicePush()}
-              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-3 text-sm font-bold text-white shadow-xs active:bg-teal-800 disabled:opacity-50"
+              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-3 text-sm font-bold text-white shadow-xs active:bg-teal-800 disabled:opacity-50 dark:bg-teal-600 dark:active:bg-teal-500"
             >
               <BellRing className="h-4 w-4" />
               {deviceSubscribed ? 'この端末の通知を再登録' : 'この端末で通知を有効化'}
@@ -483,7 +553,7 @@ export function SettingsScreen() {
                 type="button"
                 disabled={notifyBusy}
                 onClick={() => void handleSaveAndSyncNotifications()}
-                className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-teal-900/15 bg-[#f7f6f2] px-3 text-xs font-bold text-teal-950 active:bg-teal-50 disabled:opacity-50"
+                className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-teal-900/15 bg-[#f7f6f2] px-3 text-xs font-bold text-teal-950 active:bg-teal-50 disabled:opacity-50 dark:border-teal-100/15 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${notifyBusy ? 'animate-spin' : ''}`} />
                 60日分を同期
@@ -492,7 +562,7 @@ export function SettingsScreen() {
                 type="button"
                 disabled={notifyBusy}
                 onClick={() => void handleSendTestNotification()}
-                className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-teal-700/30 bg-teal-50 px-3 text-xs font-bold text-teal-900 active:bg-teal-100 disabled:opacity-50"
+                className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-teal-700/30 bg-teal-50 px-3 text-xs font-bold text-teal-900 active:bg-teal-100 disabled:opacity-50 dark:border-teal-400/30 dark:bg-teal-950/60 dark:text-teal-200 dark:active:bg-teal-900/60"
               >
                 <Send className="h-3.5 w-3.5" />
                 テスト通知
@@ -504,7 +574,7 @@ export function SettingsScreen() {
                 type="button"
                 disabled={notifyBusy}
                 onClick={() => void handleDisableDevicePush()}
-                className="flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl text-xs font-semibold text-[#5c6b66] active:bg-[#f7f6f2]"
+                className="flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl text-xs font-semibold text-[#5c6b66] active:bg-[#f7f6f2] dark:text-[#94a8a3] dark:active:bg-[#1e2c2a]"
               >
                 <BellOff className="h-3.5 w-3.5" />
                 この端末の通知登録を解除
@@ -516,30 +586,32 @@ export function SettingsScreen() {
             <p
               className={`break-words [overflow-wrap:anywhere] rounded-xl px-3.5 py-2.5 text-xs font-medium ${
                 notifyFeedback?.type === 'success'
-                  ? 'bg-teal-50 text-teal-800'
-                  : 'bg-red-50 text-red-700'
+                  ? 'bg-teal-50 text-teal-800 dark:bg-teal-950/60 dark:text-teal-200'
+                  : 'bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300'
               }`}
             >
               {notifyFeedback ? notifyFeedback.text : syncState.error}
             </p>
           )}
 
-          <p className="text-[11px] leading-relaxed text-[#5c6b66]">
+          <p className="text-[11px] leading-relaxed text-[#5c6b66] dark:text-[#94a8a3]">
             ※ 追加アプリ不要で「めぐり」から直接プッシュ通知が届きます。各タスク・予定の編集画面から個別の通知ON/OFFや時刻も設定できます（接続情報はこの端末内にのみ保存されます）。
           </p>
         </div>
       </section>
 
       {/* 2. New Task Defaults */}
-      <section className="rounded-2xl border border-teal-900/10 bg-white p-5 shadow-xs">
+      <section className="rounded-2xl border border-teal-900/10 bg-white p-5 shadow-xs dark:border-teal-100/10 dark:bg-[#162120]">
         <div className="flex items-center gap-2">
-          <SlidersHorizontal className="h-4 w-4 text-teal-700" />
-          <h2 className="text-base font-bold text-teal-950">新規タスクの初期ルール</h2>
+          <SlidersHorizontal className="h-4 w-4 text-teal-700 dark:text-teal-400" />
+          <h2 className="text-base font-bold text-teal-950 dark:text-[#e8f0ee]">
+            新規タスクの初期ルール
+          </h2>
         </div>
 
         <div className="mt-4 space-y-4">
           <div className="space-y-2">
-            <div className="text-xs font-bold text-[#5c6b66]">
+            <div className="text-xs font-bold text-[#5c6b66] dark:text-[#94a8a3]">
               移動・予定外達成したとき
             </div>
             <div className="grid grid-cols-3 gap-2">
@@ -555,8 +627,8 @@ export function SettingsScreen() {
                     aria-pressed={selected}
                     className={`min-h-11 rounded-xl border px-2 text-xs font-bold transition-colors ${
                       selected
-                        ? 'border-teal-800 bg-teal-700 text-white shadow-2xs'
-                        : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50'
+                        ? 'border-teal-800 bg-teal-700 text-white shadow-2xs dark:border-teal-500 dark:bg-teal-600'
+                        : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
                     }`}
                   >
                     {opt.label}
@@ -567,7 +639,7 @@ export function SettingsScreen() {
           </div>
 
           <div className="space-y-2">
-            <div className="text-xs font-bold text-[#5c6b66]">
+            <div className="text-xs font-bold text-[#5c6b66] dark:text-[#94a8a3]">
               やらなかった日のタスク
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -583,8 +655,8 @@ export function SettingsScreen() {
                     aria-pressed={selected}
                     className={`min-h-11 rounded-xl border px-2 text-xs font-bold transition-colors ${
                       selected
-                        ? 'border-teal-800 bg-teal-700 text-white shadow-2xs'
-                        : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50'
+                        ? 'border-teal-800 bg-teal-700 text-white shadow-2xs dark:border-teal-500 dark:bg-teal-600'
+                        : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
                     }`}
                   >
                     {opt.label}
@@ -597,12 +669,14 @@ export function SettingsScreen() {
       </section>
 
       {/* 3. Genre Management */}
-      <section className="rounded-2xl border border-teal-900/10 bg-white p-5 shadow-xs">
+      <section className="rounded-2xl border border-teal-900/10 bg-white p-5 shadow-xs dark:border-teal-100/10 dark:bg-[#162120]">
         <div className="flex items-center gap-2">
-          <Palette className="h-4 w-4 text-teal-700" />
-          <h2 className="text-base font-bold text-teal-950">ジャンル管理</h2>
+          <Palette className="h-4 w-4 text-teal-700 dark:text-teal-400" />
+          <h2 className="text-base font-bold text-teal-950 dark:text-[#e8f0ee]">
+            ジャンル管理
+          </h2>
         </div>
-        <p className="mt-1 text-xs text-[#5c6b66]">
+        <p className="mt-1 text-xs text-[#5c6b66] dark:text-[#94a8a3]">
           ジャンルをタップすると名前・色の変更や削除ができます。
         </p>
 
@@ -615,35 +689,35 @@ export function SettingsScreen() {
             return (
               <div
                 key={genre.id}
-                className="overflow-hidden rounded-xl border border-teal-950/10 bg-[#f7f6f2]"
+                className="overflow-hidden rounded-xl border border-teal-950/10 bg-[#f7f6f2] dark:border-teal-100/12 dark:bg-[#1e2c2a]"
               >
                 <button
                   type="button"
                   onClick={() => startEditGenre(genre)}
-                  className="flex min-h-12 w-full items-center justify-between px-3.5 text-left active:bg-teal-950/5"
+                  className="flex min-h-12 w-full items-center justify-between px-3.5 text-left active:bg-teal-950/5 dark:active:bg-teal-100/5"
                 >
                   <span className="flex items-center gap-2.5">
                     <span
                       className="h-4 w-4 rounded-full shadow-2xs"
                       style={{ backgroundColor: genre.color }}
                     />
-                    <span className="text-sm font-semibold text-teal-950">
+                    <span className="text-sm font-semibold text-teal-950 dark:text-[#e8f0ee]">
                       {genre.name}
                     </span>
                   </span>
-                  <span className="text-xs font-medium text-[#5c6b66]">
+                  <span className="text-xs font-medium text-[#5c6b66] dark:text-[#94a8a3]">
                     {count}件{isEditing ? ' ▲' : ' ▼'}
                   </span>
                 </button>
 
                 {isEditing && (
-                  <div className="space-y-3 border-t border-teal-950/10 bg-white p-3.5">
+                  <div className="space-y-3 border-t border-teal-950/10 bg-white p-3.5 dark:border-teal-100/10 dark:bg-[#162120]">
                     <input
                       type="text"
                       value={editGenreName}
                       onChange={(e) => setEditGenreName(e.target.value)}
                       placeholder="ジャンル名"
-                      className="min-h-11 w-full rounded-xl border border-teal-900/15 bg-[#f7f6f2] px-3.5 text-sm text-teal-950 focus:border-teal-700 focus:bg-white focus:outline-none"
+                      className="min-h-11 w-full rounded-xl border border-teal-900/15 bg-[#f7f6f2] px-3.5 text-sm text-teal-950 focus:border-teal-700 focus:bg-white focus:outline-none dark:border-teal-100/15 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:focus:border-teal-400 dark:focus:bg-[#162120]"
                     />
                     <div className="flex flex-wrap gap-2">
                       {GENRE_COLOR_PALETTE.map((color) => {
@@ -656,7 +730,9 @@ export function SettingsScreen() {
                             aria-label={`色 ${color}`}
                             aria-pressed={selected}
                             className={`flex h-9 w-9 items-center justify-center rounded-full transition-transform ${
-                              selected ? 'scale-110 ring-2 ring-teal-900 ring-offset-2' : ''
+                              selected
+                                ? 'scale-110 ring-2 ring-teal-900 ring-offset-2 dark:ring-teal-200 dark:ring-offset-[#162120]'
+                                : ''
                             }`}
                             style={{ backgroundColor: color }}
                           >
@@ -669,7 +745,7 @@ export function SettingsScreen() {
                       <button
                         type="button"
                         onClick={() => void handleSaveGenreEdit()}
-                        className="min-h-11 flex-1 rounded-xl bg-teal-700 text-sm font-bold text-white active:bg-teal-800"
+                        className="min-h-11 flex-1 rounded-xl bg-teal-700 text-sm font-bold text-white active:bg-teal-800 dark:bg-teal-600 dark:active:bg-teal-500"
                       >
                         保存
                       </button>
@@ -677,7 +753,7 @@ export function SettingsScreen() {
                         <button
                           type="button"
                           onClick={() => void handleDeleteGenre(genre.id)}
-                          className="flex min-h-11 items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3.5 text-xs font-bold text-red-700 active:bg-red-100"
+                          className="flex min-h-11 items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3.5 text-xs font-bold text-red-700 active:bg-red-100 dark:border-red-500/35 dark:bg-red-950/45 dark:text-red-300 dark:active:bg-red-900/50"
                         >
                           <Trash2 className="h-4 w-4" />
                           削除
@@ -685,7 +761,7 @@ export function SettingsScreen() {
                       )}
                     </div>
                     {count > 0 && fallbackGenre && (
-                      <p className="text-[11px] text-[#5c6b66]">
+                      <p className="text-[11px] text-[#5c6b66] dark:text-[#94a8a3]">
                         削除すると所属する {count}件 のタスクは「{fallbackGenre.name}」へ移動します。
                       </p>
                     )}
@@ -697,8 +773,10 @@ export function SettingsScreen() {
         </div>
 
         {/* Add New Genre */}
-        <div className="mt-4 space-y-2.5 rounded-xl border border-dashed border-teal-900/20 bg-[#f7f6f2]/60 p-3.5">
-          <div className="text-xs font-bold text-teal-900">新しいジャンルを追加</div>
+        <div className="mt-4 space-y-2.5 rounded-xl border border-dashed border-teal-900/20 bg-[#f7f6f2]/60 p-3.5 dark:border-teal-100/20 dark:bg-[#1e2c2a]/70">
+          <div className="text-xs font-bold text-teal-900 dark:text-teal-200">
+            新しいジャンルを追加
+          </div>
           <input
             type="text"
             value={newGenreName}
@@ -707,7 +785,7 @@ export function SettingsScreen() {
               if (genreMessage) setGenreMessage(null);
             }}
             placeholder="例: 趣味・買い物"
-            className="min-h-11 w-full rounded-xl border border-teal-900/15 bg-white px-3.5 text-sm text-teal-950 placeholder:text-[#8c9b96] focus:border-teal-700 focus:outline-none"
+            className="min-h-11 w-full rounded-xl border border-teal-900/15 bg-white px-3.5 text-sm text-teal-950 placeholder:text-[#8c9b96] focus:border-teal-700 focus:outline-none dark:border-teal-100/15 dark:bg-[#162120] dark:text-[#e8f0ee] dark:placeholder:text-[#617570] dark:focus:border-teal-400"
           />
           <div className="flex flex-wrap gap-2">
             {GENRE_COLOR_PALETTE.map((color) => {
@@ -720,7 +798,9 @@ export function SettingsScreen() {
                   aria-label={`新規ジャンル色 ${color}`}
                   aria-pressed={selected}
                   className={`flex h-8 w-8 items-center justify-center rounded-full transition-transform ${
-                    selected ? 'scale-110 ring-2 ring-teal-900 ring-offset-2' : ''
+                    selected
+                      ? 'scale-110 ring-2 ring-teal-900 ring-offset-2 dark:ring-teal-200 dark:ring-offset-[#1e2c2a]'
+                      : ''
                   }`}
                   style={{ backgroundColor: color }}
                 >
@@ -732,21 +812,25 @@ export function SettingsScreen() {
           <button
             type="button"
             onClick={() => void handleAddGenre()}
-            className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-teal-700 text-sm font-bold text-white active:bg-teal-800"
+            className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-teal-700 text-sm font-bold text-white active:bg-teal-800 dark:bg-teal-600 dark:active:bg-teal-500"
           >
             <Plus className="h-4 w-4" />
             ジャンルを追加
           </button>
           {genreMessage && (
-            <p className="text-xs font-medium text-red-600">{genreMessage}</p>
+            <p className="text-xs font-medium text-red-600 dark:text-red-400">
+              {genreMessage}
+            </p>
           )}
         </div>
       </section>
 
       {/* 4. JSON Backup */}
-      <section className="rounded-2xl border border-teal-900/10 bg-white p-5 shadow-xs">
-        <h2 className="text-base font-bold text-teal-950">データバックアップ（JSON）</h2>
-        <p className="mt-1 text-xs leading-relaxed text-[#5c6b66]">
+      <section className="rounded-2xl border border-teal-900/10 bg-white p-5 shadow-xs dark:border-teal-100/10 dark:bg-[#162120]">
+        <h2 className="text-base font-bold text-teal-950 dark:text-[#e8f0ee]">
+          データバックアップ（JSON）
+        </h2>
+        <p className="mt-1 text-xs leading-relaxed text-[#5c6b66] dark:text-[#94a8a3]">
           データは端末内（IndexedDB）に保存されています。機種変更やバックアップ時に JSON ファイルを書き出し／読み込みできます。
         </p>
 
@@ -754,7 +838,7 @@ export function SettingsScreen() {
           <button
             type="button"
             onClick={() => void handleExport()}
-            className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-teal-700 px-3 text-sm font-bold text-white active:bg-teal-800"
+            className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-teal-700 px-3 text-sm font-bold text-white active:bg-teal-800 dark:bg-teal-600 dark:active:bg-teal-500"
           >
             <Download className="h-4 w-4" />
             書き出す
@@ -762,7 +846,7 @@ export function SettingsScreen() {
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-teal-700/30 bg-teal-50 px-3 text-sm font-bold text-teal-900 active:bg-teal-100"
+            className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-teal-700/30 bg-teal-50 px-3 text-sm font-bold text-teal-900 active:bg-teal-100 dark:border-teal-400/30 dark:bg-teal-950/60 dark:text-teal-200 dark:active:bg-teal-900/60"
           >
             <Upload className="h-4 w-4" />
             読み込む
@@ -780,11 +864,54 @@ export function SettingsScreen() {
           <p
             className={`mt-3 rounded-xl px-3.5 py-2.5 text-xs font-medium ${
               backupMessage.type === 'success'
-                ? 'bg-teal-50 text-teal-800'
-                : 'bg-red-50 text-red-700'
+                ? 'bg-teal-50 text-teal-800 dark:bg-teal-950/60 dark:text-teal-200'
+                : 'bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300'
             }`}
           >
             {backupMessage.text}
+          </p>
+        )}
+      </section>
+
+      {/* 5. App Version & Update Check */}
+      <section className="rounded-2xl border border-teal-900/10 bg-white p-5 shadow-xs dark:border-teal-100/10 dark:bg-[#162120]">
+        <div className="flex items-center gap-2">
+          <Info className="h-4 w-4 text-teal-700 dark:text-teal-400" />
+          <h2 className="text-base font-bold text-teal-950 dark:text-[#e8f0ee]">
+            アプリ情報
+          </h2>
+        </div>
+
+        <dl className="mt-3 space-y-1.5 rounded-xl bg-[#f7f6f2] px-3.5 py-3 text-xs dark:bg-[#1e2c2a]">
+          <div className="flex items-center justify-between gap-2">
+            <dt className="text-[#5c6b66] dark:text-[#94a8a3]">バージョン</dt>
+            <dd className="font-bold tabular-nums text-teal-950 dark:text-[#e8f0ee]">
+              v{versionInfo.version} ({versionInfo.commit})
+            </dd>
+          </div>
+          {versionInfo.buildTime && (
+            <div className="flex items-center justify-between gap-2">
+              <dt className="text-[#5c6b66] dark:text-[#94a8a3]">ビルド日時</dt>
+              <dd className="font-medium tabular-nums text-teal-950 dark:text-[#e8f0ee]">
+                {versionInfo.buildTime}
+              </dd>
+            </div>
+          )}
+        </dl>
+
+        <button
+          type="button"
+          disabled={checkingUpdate}
+          onClick={() => void handleCheckUpdate()}
+          className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-teal-900/15 bg-[#f7f6f2] px-3 text-xs font-bold text-teal-950 active:bg-teal-50 disabled:opacity-50 dark:border-teal-100/15 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
+          最新バージョンを確認
+        </button>
+
+        {updateMessage && (
+          <p className="mt-2.5 rounded-xl bg-teal-50 px-3.5 py-2 text-xs font-medium text-teal-800 dark:bg-teal-950/60 dark:text-teal-200">
+            {updateMessage}
           </p>
         )}
       </section>

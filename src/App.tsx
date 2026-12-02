@@ -6,6 +6,7 @@ import {
   Plus,
   Settings,
 } from 'lucide-react';
+import { CalendarScreen } from './components/CalendarScreen';
 import { SettingsScreen } from './components/SettingsScreen';
 import { TaskEditorSheet } from './components/TaskEditorSheet';
 import { formatFrequencyLabel } from './logic';
@@ -149,15 +150,11 @@ export function App() {
         )}
 
         {activeTab === 'calendar' && (
-          <section className="rounded-2xl border border-teal-900/10 bg-white p-5 shadow-xs">
-            <h2 className="text-base font-bold text-teal-950">カレンダー</h2>
-            <p className="mt-2 text-sm leading-relaxed text-[#5c6b66]">
-              次の Step 5 で月カレンダー表示とジャンル切替トグルを実装します。
-            </p>
-            <p className="mt-2 text-xs text-teal-800">
-              現在の登録タスク: {tasks.length}件（配置準備完了）
-            </p>
-          </section>
+          <CalendarScreen
+            tasks={tasks}
+            genres={genres}
+            onSelectOccurrence={(item) => openEditSheet(item.task)}
+          />
         )}
 
         {activeTab === 'settings' && <SettingsScreen />}

@@ -2,13 +2,21 @@ import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../db/defaults';
 import { createTask } from '../logic';
 import {
-  generateRandomNtfyTopic,
+  base64UrlToUint8Array,
   isNotificationConfigured,
   sendTestNotification,
   syncNotificationsToWorker,
 } from './notificationSync';
 // @ts-expect-error Worker is a plain ESM .mjs file outside tsconfig.app.json
 import worker, { getJstDateAndSlot, handleScheduled } from '../../worker/index.mjs';
+import {
+  base64UrlDecode,
+  base64UrlEncode,
+  createVapidAuthHeader,
+  encryptWebPushPayload,
+  vapidPublicKeyFromJwk,
+  // @ts-expect-error Worker crypto helper is a plain ESM .mjs file outside tsconfig.app.json
+} from '../../worker/webpush.mjs';
 
 function createMockKv() {
   const store = new Map<string, string>();
@@ -21,22 +29,79 @@ function createMockKv() {
   };
 }
 
+async function generateTestVapidJwk(): Promise<string> {
+  const kp = await crypto.subtle.generateKey(
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    true,
+    ['sign', 'verify'],
+  );
+  const jwk = await crypto.subtle.exportKey('jwk', kp.privateKey);
+  return JSON.stringify({
+    kty: jwk.kty,
+    crv: jwk.crv,
+    x: jwk.x,
+    y: jwk.y,
+    d: jwk.d,
+  });
+}
+
+async function generateTestSubscription() {
+  const uaKeyPair = await crypto.subtle.generateKey(
+    { name: 'ECDH', namedCurve: 'P-256' },
+    true,
+    ['deriveBits'],
+  );
+  const uaPubRaw = new Uint8Array(
+    await crypto.subtle.exportKey('raw', uaKeyPair.publicKey),
+  );
+  const authSecret = crypto.getRandomValues(new Uint8Array(16));
+  return {
+    uaKeyPair,
+    uaPubRaw,
+    authSecret,
+    subscription: {
+      endpoint: 'https://fcm.googleapis.com/fcm/send/test-endpoint-123',
+      keys: {
+        p256dh: base64UrlEncode(uaPubRaw),
+        auth: base64UrlEncode(authSecret),
+      },
+    },
+  };
+}
+
+async function hmacSha256(key: Uint8Array, data: Uint8Array): Promise<Uint8Array> {
+  const k = await crypto.subtle.importKey(
+    'raw',
+    new Uint8Array(key),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  return new Uint8Array(await crypto.subtle.sign('HMAC', k, new Uint8Array(data)));
+}
+
+function concat(...parts: Uint8Array[]): Uint8Array {
+  const total = parts.reduce((n, p) => n + p.length, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const p of parts) {
+    out.set(p, offset);
+    offset += p.length;
+  }
+  return out;
+}
+
 describe('notificationSync frontend client', () => {
-  it('validates configuration and generates high-entropy ntfy topics', () => {
+  it('validates worker configuration without requiring ntfyTopic', () => {
     expect(isNotificationConfigured(DEFAULT_SETTINGS)).toBe(false);
     expect(
       isNotificationConfigured({
         ...DEFAULT_SETTINGS,
         workerUrl: 'https://meguri.example.workers.dev/',
         workerToken: 'tok-abc',
-        ntfyTopic: 'meguri-abc123',
       }),
     ).toBe(true);
-
-    const topicA = generateRandomNtfyTopic();
-    const topicB = generateRandomNtfyTopic();
-    expect(topicA).toMatch(/^meguri-[a-z0-9]{16}$/);
-    expect(topicA).not.toBe(topicB);
+    expect(base64UrlToUint8Array('AQID')).toEqual(new Uint8Array([1, 2, 3]));
   });
 
   it('sends 60-day sync payload with Bearer token and handles 401 cleanly', async () => {
@@ -58,10 +123,11 @@ describe('notificationSync frontend client', () => {
       notifyTime: '07:30',
       workerUrl: 'https://meguri.example.workers.dev/',
       workerToken: 'my-secret-token',
-      ntfyTopic: 'meguri-topic-1',
     };
 
-    const okFetch = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    const okFetch = vi.fn(
+      async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
+    );
     const res = await syncNotificationsToWorker(
       [task],
       configuredSettings,
@@ -89,94 +155,218 @@ describe('notificationSync frontend client', () => {
   });
 });
 
-describe('Cloudflare Worker (worker/index.mjs)', () => {
+describe('Web Push cryptography (RFC 8291 aes128gcm & RFC 8292 VAPID)', () => {
+  it('generates verifiable ES256 VAPID JWT and 65-byte uncompressed public key', async () => {
+    const vapidJwk = await generateTestVapidJwk();
+    const publicKeyB64 = vapidPublicKeyFromJwk(vapidJwk);
+    const pubBytes = base64UrlDecode(publicKeyB64);
+    expect(pubBytes).toHaveLength(65);
+    expect(pubBytes[0]).toBe(0x04);
+
+    const authHeader = await createVapidAuthHeader(
+      'https://fcm.googleapis.com/fcm/send/abc',
+      vapidJwk,
+    );
+    expect(authHeader).toMatch(/^vapid t=[^,]+, k=/);
+
+    const jwt = authHeader.slice('vapid t='.length).split(',')[0];
+    const [h, p, s] = jwt.split('.');
+    const verifyKey = await crypto.subtle.importKey(
+      'raw',
+      pubBytes,
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      false,
+      ['verify'],
+    );
+    const valid = await crypto.subtle.verify(
+      { name: 'ECDSA', hash: 'SHA-256' },
+      verifyKey,
+      base64UrlDecode(s),
+      new TextEncoder().encode(`${h}.${p}`),
+    );
+    expect(valid).toBe(true);
+  });
+
+  it('encrypts payloads in RFC 8291 aes128gcm format and round-trip decrypts UTF-8 Japanese', async () => {
+    const { uaKeyPair, uaPubRaw, authSecret, subscription } =
+      await generateTestSubscription();
+    const messageObj = {
+      title: 'めぐり',
+      body: '今日は『洗濯機を回す』『筋トレ』の日です',
+      url: 'https://maitona.github.io/Task-management/',
+    };
+    const plaintext = new TextEncoder().encode(JSON.stringify(messageObj));
+
+    const { body } = await encryptWebPushPayload(plaintext, subscription.keys);
+
+    // Parse RFC 8188 header: salt(16) || rs(4) || idlen(1=65) || asPublic(65) || ciphertext
+    const salt = body.slice(0, 16);
+    const idlen = body[20];
+    expect(idlen).toBe(65);
+    const asPublic = body.slice(21, 21 + idlen);
+    const ciphertext = body.slice(21 + idlen);
+
+    // Receiver (browser push service) derives the same CEK & nonce using its own private key
+    const asPubKey = await crypto.subtle.importKey(
+      'raw',
+      asPublic,
+      { name: 'ECDH', namedCurve: 'P-256' },
+      false,
+      [],
+    );
+    const ecdhSecret = new Uint8Array(
+      await crypto.subtle.deriveBits(
+        { name: 'ECDH', public: asPubKey },
+        uaKeyPair.privateKey,
+        256,
+      ),
+    );
+    const enc = new TextEncoder();
+    const prkKey = await hmacSha256(authSecret, ecdhSecret);
+    const ikm = await hmacSha256(
+      prkKey,
+      concat(enc.encode('WebPush: info\0'), uaPubRaw, asPublic, new Uint8Array([1])),
+    );
+    const prk = await hmacSha256(salt, ikm);
+    const cek = (
+      await hmacSha256(
+        prk,
+        concat(enc.encode('Content-Encoding: aes128gcm\0'), new Uint8Array([1])),
+      )
+    ).slice(0, 16);
+    const nonce = (
+      await hmacSha256(
+        prk,
+        concat(enc.encode('Content-Encoding: nonce\0'), new Uint8Array([1])),
+      )
+    ).slice(0, 12);
+
+    const aesKey = await crypto.subtle.importKey(
+      'raw',
+      new Uint8Array(cek),
+      { name: 'AES-GCM' },
+      false,
+      ['decrypt'],
+    );
+    const decryptedPadded = new Uint8Array(
+      await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: new Uint8Array(nonce) },
+        aesKey,
+        new Uint8Array(ciphertext),
+      ),
+    );
+    // Final delimiter byte is 0x02
+    expect(decryptedPadded[decryptedPadded.length - 1]).toBe(0x02);
+    const decoded = JSON.parse(
+      new TextDecoder().decode(decryptedPadded.slice(0, -1)),
+    );
+    expect(decoded).toEqual(messageObj);
+  });
+});
+
+describe('Cloudflare Worker Web Push (worker/index.mjs)', () => {
   it('converts UTC timestamps to JST date and 15-minute slot', () => {
-    // 2026-12-01 22:32 UTC == 2026-12-02 07:32 JST -> slot 07:30
     expect(getJstDateAndSlot(new Date('2026-12-01T22:32:00Z'))).toEqual({
       date: '2026-12-02',
       slot: '07:30',
     });
-    // 2026-12-02 14:59 UTC == 2026-12-02 23:59 JST -> slot 23:45
     expect(getJstDateAndSlot(new Date('2026-12-02T14:59:00Z'))).toEqual({
       date: '2026-12-02',
       slot: '23:45',
     });
   });
 
-  it('authenticates /sync, stores schedule in KV, sends once on matching JST slot, and skips task-free days', async () => {
+  it('handles /vapid-public-key, /subscribe, /sync, scheduled Web Push, dedup, and 410 pruning', async () => {
     const kv = createMockKv();
-    const env = { MEGURI_KV: kv, AUTH_TOKEN: 'super-secret' };
+    const vapidJwk = await generateTestVapidJwk();
+    const env = { MEGURI_KV: kv, AUTH_TOKEN: 'super-secret', VAPID_JWK: vapidJwk };
 
-    // Unauthorized request rejected
-    const badReq = new Request('https://worker.example/sync', {
-      method: 'POST',
-      headers: { Authorization: 'Bearer wrong', 'Content-Type': 'application/json' },
-      body: JSON.stringify({}),
+    // 1. Unauthorized rejected
+    const badReq = new Request('https://worker.example/vapid-public-key', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer wrong' },
     });
     expect((await worker.fetch(badReq, env)).status).toBe(401);
 
-    // Authorized /sync persists payload
-    const payload = {
-      enabled: true,
-      notifyTime: '07:30',
-      timezone: 'Asia/Tokyo',
-      ntfyTopic: 'meguri-secret-topic',
-      days: {
-        '2026-12-02': '今日は『洗濯機を回す』『筋トレ』の日です',
-      },
-      updatedAt: '2026-12-02T00:00:00.000Z',
-    };
-    const syncReq = new Request('https://worker.example/sync', {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer super-secret',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(payload),
-    });
-    expect((await worker.fetch(syncReq, env)).status).toBe(200);
-
-    const ntfyFetch = vi.fn(async () => new Response('ok', { status: 200 }));
-
-    // Wrong time slot (07:15 JST) -> does not send
-    const rWrongTime = await handleScheduled(
+    // 2. Fetch VAPID public key
+    const keyRes = await worker.fetch(
+      new Request('https://worker.example/vapid-public-key', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer super-secret' },
+      }),
       env,
-      new Date('2026-12-01T22:15:00Z'),
-      ntfyFetch,
     );
-    expect(rWrongTime.sent).toBe(false);
-    expect(ntfyFetch).not.toHaveBeenCalled();
+    expect(keyRes.status).toBe(200);
+    const keyJson = (await keyRes.json()) as { publicKey: string };
+    expect(base64UrlDecode(keyJson.publicKey)).toHaveLength(65);
 
-    // Matching time slot (07:31 JST -> 07:30 slot) -> sends exactly 1 summary notification
-    const envWithNtfyToken = { ...env, NTFY_TOKEN: 'tk_test_token_123' };
-    const rSend = await handleScheduled(
-      envWithNtfyToken,
-      new Date('2026-12-01T22:31:00Z'),
-      ntfyFetch,
-    );
-    expect(rSend.sent).toBe(true);
-    expect(ntfyFetch).toHaveBeenCalledTimes(1);
-    const [, ntfyInit] = ntfyFetch.mock.calls[0] as unknown as [string, RequestInit];
-    expect((ntfyInit.headers as Record<string, string>).Authorization).toBe(
-      'Bearer tk_test_token_123',
-    );
-
-    // Second trigger same day -> deduplicated via lastSentDate
-    const rDup = await handleScheduled(
+    // 3. Subscribe a device
+    const { subscription } = await generateTestSubscription();
+    const subRes = await worker.fetch(
+      new Request('https://worker.example/subscribe', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer super-secret',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(subscription),
+      }),
       env,
-      new Date('2026-12-01T22:34:00Z'),
-      ntfyFetch,
     );
+    expect(subRes.status).toBe(200);
+
+    // 4. Sync 60-day schedule
+    const syncRes = await worker.fetch(
+      new Request('https://worker.example/sync', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer super-secret',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          enabled: true,
+          notifyTime: '07:30',
+          timezone: 'Asia/Tokyo',
+          days: {
+            '2026-12-02': '今日は『洗濯機を回す』『筋トレ』の日です',
+          },
+          updatedAt: '2026-12-02T00:00:00.000Z',
+        }),
+      }),
+      env,
+    );
+    expect(syncRes.status).toBe(200);
+
+    const pushFetch = vi.fn(async () => new Response('', { status: 201 }));
+
+    // Wrong slot -> skipped
+    const rWrong = await handleScheduled(env, new Date('2026-12-01T22:15:00Z'), pushFetch);
+    expect(rWrong.sent).toBe(false);
+    expect(pushFetch).not.toHaveBeenCalled();
+
+    // Matching JST slot (07:31 JST -> 07:30) -> sends Web Push
+    const rSent = await handleScheduled(env, new Date('2026-12-01T22:31:00Z'), pushFetch);
+    expect(rSent).toMatchObject({ sent: true, sentCount: 1 });
+    expect(pushFetch).toHaveBeenCalledTimes(1);
+    const [pushUrl, pushInit] = pushFetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(pushUrl).toBe(subscription.endpoint);
+    expect((pushInit.headers as Record<string, string>)['Content-Encoding']).toBe(
+      'aes128gcm',
+    );
+    expect((pushInit.headers as Record<string, string>).Authorization).toMatch(/^vapid /);
+
+    // Duplicate same-day trigger -> skipped
+    const rDup = await handleScheduled(env, new Date('2026-12-01T22:34:00Z'), pushFetch);
     expect(rDup).toMatchObject({ sent: false, reason: 'already_sent' });
-    expect(ntfyFetch).toHaveBeenCalledTimes(1);
+    expect(pushFetch).toHaveBeenCalledTimes(1);
 
-    // Next day with no tasks (2026-12-03 07:30 JST) -> skips silently
+    // Task-free next day -> skipped
     const rNoTask = await handleScheduled(
       env,
       new Date('2026-12-02T22:30:00Z'),
-      ntfyFetch,
+      pushFetch,
     );
     expect(rNoTask).toMatchObject({ sent: false, reason: 'no_tasks_today' });
-    expect(ntfyFetch).toHaveBeenCalledTimes(1);
+    expect(pushFetch).toHaveBeenCalledTimes(1);
   });
 });

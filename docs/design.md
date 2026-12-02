@@ -26,7 +26,7 @@
 | 端末内データ保存 | **IndexedDB**（`Dexie.js` 等） | 端末ごとに独立保存。JSON書き出し／読み込みでバックアップ・端末間移行 |
 | ドラッグ＆ドロップ | **@dnd-kit** | Step 8 で導入（スマホの縦スクロール・更新ジェスチャー干渉対策含む） |
 | 公開先（ホスティング） | **GitHub Pages** | `https://maitona.github.io/Task-management/`（GitHub Actions で自動公開） |
-| まとめ通知（初期） | **Cloudflare Workers + Workers KV + ntfy** | 15分おき Cron で時刻照合し、タスクのある日だけ `ntfy` へ1通送信 |
+| まとめ通知 | **Cloudflare Workers + Workers KV + Web Push** | 15分おき Cron で時刻照合し、タスクのある日だけ「めぐり」本体へ1通の Web Push 通知を送信（完全無料・追加アプリ不要） |
 
 ### セキュリティ・運用ルール（Public リポジトリ前提）
 - GitHub Pages の無料利用のためリポジトリは Public を想定。

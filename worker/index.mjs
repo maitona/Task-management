@@ -1,16 +1,19 @@
 /**
- * めぐり（Meguri）まとめ通知用 Cloudflare Worker
+ * めぐり（Meguri）まとめ通知用 Cloudflare Worker（Web Push 対応）
  *
  * 必要なバインディング・シークレット（ソースコードには一切記載しないこと）:
  * - KV Namespace: MEGURI_KV
- * - Secret:       AUTH_TOKEN (wrangler secret put AUTH_TOKEN で設定)
- * - Cron Trigger: every 15 minutes (0/15 * * * * -> * /15 * * * *)
+ * - Secret:       AUTH_TOKEN  (アプリとの認証用トークン)
+ * - Secret:       VAPID_JWK   (node generate-vapid.mjs | npx wrangler secret put VAPID_JWK)
+ * - Cron Trigger: 15分おき (wrangler.toml)
  */
 
+import { sendWebPushNotification, vapidPublicKeyFromJwk } from './webpush.mjs';
+
 const SCHEDULE_KEY = 'schedule';
+const SUBSCRIPTIONS_KEY = 'subscriptions';
 const LAST_SENT_DATE_KEY = 'lastSentDate';
 const APP_URL = 'https://maitona.github.io/Task-management/';
-const NTFY_ENDPOINT = 'https://ntfy.sh';
 
 function corsHeaders(origin) {
   return {
@@ -78,32 +81,81 @@ function isAuthorized(request, env) {
   return constantTimeEqual(provided, expected);
 }
 
-export async function publishToNtfy(
-  { topic, title, message, click = APP_URL, ntfyToken = '' },
-  fetchImpl = fetch,
-) {
-  const headers = {
-    'Content-Type': 'application/json; charset=utf-8',
-  };
-  if (ntfyToken && typeof ntfyToken === 'string' && ntfyToken.trim().length > 0) {
-    headers.Authorization = `Bearer ${ntfyToken.trim()}`;
+async function loadSubscriptions(env) {
+  const raw = await env.MEGURI_KV.get(SUBSCRIPTIONS_KEY);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+async function saveSubscriptions(env, subs) {
+  await env.MEGURI_KV.put(SUBSCRIPTIONS_KEY, JSON.stringify(subs));
+}
+
+function isValidSubscription(sub) {
+  return (
+    sub &&
+    typeof sub.endpoint === 'string' &&
+    sub.endpoint.startsWith('https://') &&
+    sub.keys &&
+    typeof sub.keys.p256dh === 'string' &&
+    typeof sub.keys.auth === 'string'
+  );
+}
+
+async function broadcastWebPush(env, payloadObj, fetchImpl = fetch) {
+  if (!env?.VAPID_JWK) {
+    return {
+      ok: false,
+      sentCount: 0,
+      error: 'Worker に VAPID_JWK シークレットが設定されていません。',
+    };
   }
 
-  const res = await fetchImpl(NTFY_ENDPOINT, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      topic,
-      title,
-      message,
-      click,
-    }),
-  });
-
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(`ntfy error (${res.status}): ${text}`);
+  const subs = await loadSubscriptions(env);
+  if (subs.length === 0) {
+    return {
+      ok: false,
+      sentCount: 0,
+      error: '通知を受け取る端末が登録されていません。「この端末で通知を有効化」を先に押してください。',
+    };
   }
+
+  const kept = [];
+  let sentCount = 0;
+  let lastError = null;
+
+  for (const sub of subs) {
+    const res = await sendWebPushNotification(sub, payloadObj, env.VAPID_JWK, fetchImpl);
+    if (res.ok) {
+      sentCount++;
+      kept.push(sub);
+    } else if (!res.gone) {
+      // Keep subscription on transient errors; prune on 404/410 Gone
+      kept.push(sub);
+      lastError = res.error;
+    } else {
+      lastError = res.error;
+    }
+  }
+
+  if (kept.length !== subs.length) {
+    await saveSubscriptions(env, kept);
+  }
+
+  if (sentCount === 0) {
+    return {
+      ok: false,
+      sentCount: 0,
+      error: lastError || '通知の送信に失敗しました。端末の通知登録をやり直してください。',
+    };
+  }
+
+  return { ok: true, sentCount };
 }
 
 export async function handleScheduled(env, now = new Date(), fetchImpl = fetch) {
@@ -122,9 +174,6 @@ export async function handleScheduled(env, now = new Date(), fetchImpl = fetch) 
   if (!schedule.enabled) {
     return { sent: false, reason: 'disabled' };
   }
-  if (!schedule.ntfyTopic || typeof schedule.ntfyTopic !== 'string') {
-    return { sent: false, reason: 'no_topic' };
-  }
 
   const { date: todayJst, slot: currentSlot } = getJstDateAndSlot(now);
   if (schedule.notifyTime !== currentSlot) {
@@ -141,18 +190,22 @@ export async function handleScheduled(env, now = new Date(), fetchImpl = fetch) 
     return { sent: false, reason: 'already_sent', todayJst };
   }
 
-  await publishToNtfy(
+  const pushRes = await broadcastWebPush(
+    env,
     {
-      topic: schedule.ntfyTopic,
       title: 'めぐり',
-      message,
-      ntfyToken: env?.NTFY_TOKEN || '',
+      body: message,
+      url: APP_URL,
     },
     fetchImpl,
   );
 
+  if (!pushRes.ok) {
+    return { sent: false, reason: 'push_failed', error: pushRes.error };
+  }
+
   await env.MEGURI_KV.put(LAST_SENT_DATE_KEY, todayJst);
-  return { sent: true, todayJst, message };
+  return { sent: true, todayJst, message, sentCount: pushRes.sentCount };
 }
 
 export default {
@@ -166,29 +219,87 @@ export default {
     const url = new URL(request.url);
 
     if (request.method === 'GET' && url.pathname === '/health') {
-      return jsonResponse({ ok: true, service: 'meguri-notify' }, 200, origin);
-    }
-
-    if (request.method !== 'POST') {
-      return jsonResponse({ error: 'Method Not Allowed' }, 405, origin);
+      return jsonResponse({ ok: true, service: 'meguri-notify', mode: 'web-push' }, 200, origin);
     }
 
     if (!isAuthorized(request, env)) {
       return jsonResponse({ error: 'Unauthorized' }, 401, origin);
     }
 
-    if (url.pathname === '/sync') {
-      let body;
-      try {
-        body = await request.json();
-      } catch {
-        return jsonResponse({ error: 'Invalid JSON body' }, 400, origin);
+    if (request.method === 'GET' && url.pathname === '/vapid-public-key') {
+      if (!env?.VAPID_JWK) {
+        return jsonResponse(
+          { error: 'Worker に VAPID_JWK シークレットが設定されていません。' },
+          500,
+          origin,
+        );
       }
+      try {
+        const publicKey = vapidPublicKeyFromJwk(env.VAPID_JWK);
+        const subs = await loadSubscriptions(env);
+        return jsonResponse(
+          { ok: true, publicKey, subscriptionCount: subs.length },
+          200,
+          origin,
+        );
+      } catch (err) {
+        return jsonResponse(
+          { error: err instanceof Error ? err.message : 'Invalid VAPID_JWK' },
+          500,
+          origin,
+        );
+      }
+    }
 
+    if (request.method !== 'POST') {
+      return jsonResponse({ error: 'Method Not Allowed' }, 405, origin);
+    }
+
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return jsonResponse({ error: 'Invalid JSON body' }, 400, origin);
+    }
+
+    if (url.pathname === '/subscribe') {
+      if (!isValidSubscription(body)) {
+        return jsonResponse({ error: 'Invalid PushSubscription' }, 400, origin);
+      }
+      const subs = await loadSubscriptions(env);
+      const filtered = subs.filter((s) => s.endpoint !== body.endpoint);
+      filtered.push({
+        endpoint: body.endpoint,
+        keys: {
+          p256dh: body.keys.p256dh,
+          auth: body.keys.auth,
+        },
+        updatedAt: new Date().toISOString(),
+      });
+      await saveSubscriptions(env, filtered);
+      return jsonResponse(
+        { ok: true, subscriptionCount: filtered.length },
+        200,
+        origin,
+      );
+    }
+
+    if (url.pathname === '/unsubscribe') {
+      const endpoint = typeof body?.endpoint === 'string' ? body.endpoint : '';
+      const subs = await loadSubscriptions(env);
+      const filtered = subs.filter((s) => s.endpoint !== endpoint);
+      await saveSubscriptions(env, filtered);
+      return jsonResponse(
+        { ok: true, subscriptionCount: filtered.length },
+        200,
+        origin,
+      );
+    }
+
+    if (url.pathname === '/sync') {
       if (
         typeof body?.enabled !== 'boolean' ||
         typeof body?.notifyTime !== 'string' ||
-        typeof body?.ntfyTopic !== 'string' ||
         typeof body?.days !== 'object' ||
         body.days === null
       ) {
@@ -204,35 +315,18 @@ export default {
     }
 
     if (url.pathname === '/test') {
-      let body;
-      try {
-        body = await request.json();
-      } catch {
-        return jsonResponse({ error: 'Invalid JSON body' }, 400, origin);
-      }
-
-      const topic = typeof body?.ntfyTopic === 'string' ? body.ntfyTopic.trim() : '';
       const notifyTime =
         typeof body?.notifyTime === 'string' ? body.notifyTime : '07:30';
-      if (!topic) {
-        return jsonResponse({ error: 'ntfyTopic is required' }, 400, origin);
-      }
+      const pushRes = await broadcastWebPush(env, {
+        title: 'めぐり（テスト通知）',
+        body: `テスト通知です！タスクがある日は ${notifyTime} にまとめ通知が届きます。`,
+        url: APP_URL,
+      });
 
-      try {
-        await publishToNtfy({
-          topic,
-          title: 'めぐり（テスト通知）',
-          message: `テスト通知です！タスクがある日は ${notifyTime} にまとめ通知が届きます。`,
-          ntfyToken: env?.NTFY_TOKEN || '',
-        });
-        return jsonResponse({ ok: true }, 200, origin);
-      } catch (err) {
-        return jsonResponse(
-          { error: err instanceof Error ? err.message : 'Failed to send to ntfy' },
-          502,
-          origin,
-        );
+      if (!pushRes.ok) {
+        return jsonResponse({ error: pushRes.error }, 502, origin);
       }
+      return jsonResponse({ ok: true, sentCount: pushRes.sentCount }, 200, origin);
     }
 
     return jsonResponse({ error: 'Not Found' }, 404, origin);

@@ -84,7 +84,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       if (!isNotificationConfigured(nextSettings)) {
         return {
           ok: false,
-          error: '通知連携（Worker URL・認証トークン・ntfy トピック）が未設定です。',
+          error: '通知連携（Worker URL・認証トークン）が未設定です。',
         };
       }
 

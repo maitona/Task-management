@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
   Bell,
+  BellOff,
+  BellRing,
   Check,
-  Dices,
   Download,
   Eye,
   EyeOff,
@@ -16,8 +17,11 @@ import {
 } from 'lucide-react';
 import { downloadBackupJson, GENRE_COLOR_PALETTE, readBackupFile } from '../db';
 import {
-  generateRandomNtfyTopic,
+  getExistingPushSubscription,
   isNotificationConfigured,
+  isWebPushSupported,
+  subscribeDeviceForWebPush,
+  unsubscribeDeviceForWebPush,
 } from '../services/notificationSync';
 import { useAppData } from '../store/AppDataContext';
 import type { Genre, MissedMode, ShiftMode } from '../types/domain';
@@ -59,11 +63,11 @@ export function SettingsScreen() {
     importJson,
   } = useAppData();
 
-  // Notification connection draft fields (saved explicitly on button tap)
+  // Notification connection draft fields
   const [workerUrlDraft, setWorkerUrlDraft] = useState(settings.workerUrl);
   const [workerTokenDraft, setWorkerTokenDraft] = useState(settings.workerToken);
-  const [ntfyTopicDraft, setNtfyTopicDraft] = useState(settings.ntfyTopic);
   const [showToken, setShowToken] = useState(false);
+  const [deviceSubscribed, setDeviceSubscribed] = useState(false);
   const [notifyBusy, setNotifyBusy] = useState(false);
   const [notifyFeedback, setNotifyFeedback] = useState<{
     type: 'success' | 'error';
@@ -73,8 +77,13 @@ export function SettingsScreen() {
   useEffect(() => {
     setWorkerUrlDraft(settings.workerUrl);
     setWorkerTokenDraft(settings.workerToken);
-    setNtfyTopicDraft(settings.ntfyTopic);
-  }, [settings.workerUrl, settings.workerToken, settings.ntfyTopic]);
+  }, [settings.workerUrl, settings.workerToken]);
+
+  useEffect(() => {
+    void getExistingPushSubscription().then((sub) => {
+      setDeviceSubscribed(sub !== null);
+    });
+  }, []);
 
   // Genre editor state
   const [editingGenreId, setEditingGenreId] = useState<string | null>(null);
@@ -100,8 +109,54 @@ export function SettingsScreen() {
     ...settings,
     workerUrl: workerUrlDraft.trim(),
     workerToken: workerTokenDraft.trim(),
-    ntfyTopic: ntfyTopicDraft.trim(),
   });
+
+  const handleEnableDevicePush = async () => {
+    setNotifyBusy(true);
+    setNotifyFeedback(null);
+    try {
+      const next = { ...buildDraftSettings(), notifyEnabled: true };
+      await updateSettings(next);
+
+      const subRes = await subscribeDeviceForWebPush(next);
+      if (!subRes.ok) {
+        setNotifyFeedback({ type: 'error', text: subRes.error });
+        return;
+      }
+
+      setDeviceSubscribed(true);
+      const syncRes = await syncNow(next);
+      if (syncRes.ok) {
+        setNotifyFeedback({
+          type: 'success',
+          text: `この端末の通知を有効化し、今後60日分（${syncRes.dayCount}日分）を同期しました！テスト通知をお試しください。`,
+        });
+      } else {
+        setNotifyFeedback({ type: 'error', text: syncRes.error });
+      }
+    } finally {
+      setNotifyBusy(false);
+    }
+  };
+
+  const handleDisableDevicePush = async () => {
+    setNotifyBusy(true);
+    setNotifyFeedback(null);
+    try {
+      const res = await unsubscribeDeviceForWebPush(buildDraftSettings());
+      if (res.ok) {
+        setDeviceSubscribed(false);
+        setNotifyFeedback({
+          type: 'success',
+          text: 'この端末への通知登録を解除しました。',
+        });
+      } else {
+        setNotifyFeedback({ type: 'error', text: res.error });
+      }
+    } finally {
+      setNotifyBusy(false);
+    }
+  };
 
   const handleSaveAndSyncNotifications = async () => {
     setNotifyBusy(true);
@@ -112,7 +167,7 @@ export function SettingsScreen() {
       if (!isNotificationConfigured(next)) {
         setNotifyFeedback({
           type: 'error',
-          text: 'Worker URL（https://〜）・認証トークン・ntfy トピックをすべて入力してください。',
+          text: 'Worker URL（https://〜）と認証トークンを入力してください。',
         });
         return;
       }
@@ -140,7 +195,7 @@ export function SettingsScreen() {
       if (res.ok) {
         setNotifyFeedback({
           type: 'success',
-          text: 'テスト通知を送信しました！スマホの ntfy アプリで受信を確認してください。',
+          text: 'テスト通知を送信しました！「めぐり」からの通知が届くか確認してください。',
         });
       } else {
         setNotifyFeedback({ type: 'error', text: res.error });
@@ -246,10 +301,11 @@ export function SettingsScreen() {
   };
 
   const configured = isNotificationConfigured(settings);
+  const webPushAvailable = isWebPushSupported();
 
   return (
     <div className="space-y-4">
-      {/* 1. Summary Notification Time & Worker/ntfy Integration */}
+      {/* 1. Summary Notification Time & Web Push Integration */}
       <section className="rounded-2xl border border-teal-900/10 bg-white p-5 shadow-xs">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -333,21 +389,23 @@ export function SettingsScreen() {
           </div>
         </div>
 
-        {/* Cloudflare Worker + ntfy Connection Settings */}
+        {/* Cloudflare Worker + Web Push Settings */}
         <div className="mt-4 space-y-3 border-t border-teal-950/10 pt-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-bold text-teal-950">
-              通知サーバー連携（Cloudflare Workers + ntfy）
+              プッシュ通知連携（Web Push）
             </span>
             <span
-              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+              className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
                 syncState.status === 'synced'
                   ? 'bg-teal-50 text-teal-800'
                   : syncState.status === 'error'
                     ? 'bg-red-50 text-red-700'
-                    : configured
-                      ? 'bg-[#f7f6f2] text-[#4b5a55]'
-                      : 'bg-amber-50 text-amber-800'
+                    : deviceSubscribed
+                      ? 'bg-teal-50 text-teal-800'
+                      : configured
+                        ? 'bg-[#f7f6f2] text-[#4b5a55]'
+                        : 'bg-amber-50 text-amber-800'
               }`}
             >
               {syncState.status === 'syncing'
@@ -356,9 +414,11 @@ export function SettingsScreen() {
                   ? `同期済 ${formatSyncTime(syncState.lastSyncedAt)}`
                   : syncState.status === 'error'
                     ? '同期エラー'
-                    : configured
-                      ? '設定済み'
-                      : '未設定'}
+                    : deviceSubscribed
+                      ? '端末登録済'
+                      : configured
+                        ? '端末未登録'
+                        : '未設定'}
             </span>
           </div>
 
@@ -406,52 +466,50 @@ export function SettingsScreen() {
             </div>
           </div>
 
-          <div className="space-y-1">
-            <label
-              htmlFor="ntfy-topic-input"
-              className="block text-[11px] font-bold text-[#5c6b66]"
+          {/* Primary Web Push Device Subscription Button */}
+          <div className="space-y-2 pt-1">
+            <button
+              type="button"
+              disabled={notifyBusy || !webPushAvailable}
+              onClick={() => void handleEnableDevicePush()}
+              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-3 text-sm font-bold text-white shadow-xs active:bg-teal-800 disabled:opacity-50"
             >
-              ntfy ランダムトピック名
-            </label>
-            <div className="flex items-center gap-1.5">
-              <input
-                id="ntfy-topic-input"
-                type="text"
-                value={ntfyTopicDraft}
-                onChange={(e) => setNtfyTopicDraft(e.target.value)}
-                placeholder="例: meguri-a9f3k2m8x4q7..."
-                className="min-h-11 min-w-0 flex-1 rounded-xl border border-teal-900/15 bg-[#f7f6f2] px-3.5 text-xs text-teal-950 placeholder:text-[#8c9b96] focus:border-teal-700 focus:bg-white focus:outline-none"
-              />
+              <BellRing className="h-4 w-4" />
+              {deviceSubscribed ? 'この端末の通知を再登録' : 'この端末で通知を有効化'}
+            </button>
+
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => setNtfyTopicDraft(generateRandomNtfyTopic())}
-                className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-xl border border-teal-900/15 bg-[#f7f6f2] px-3 text-xs font-bold text-teal-900 active:bg-teal-50"
+                disabled={notifyBusy}
+                onClick={() => void handleSaveAndSyncNotifications()}
+                className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-teal-900/15 bg-[#f7f6f2] px-3 text-xs font-bold text-teal-950 active:bg-teal-50 disabled:opacity-50"
               >
-                <Dices className="h-4 w-4" />
-                生成
+                <RefreshCw className={`h-3.5 w-3.5 ${notifyBusy ? 'animate-spin' : ''}`} />
+                60日分を同期
+              </button>
+              <button
+                type="button"
+                disabled={notifyBusy}
+                onClick={() => void handleSendTestNotification()}
+                className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-teal-700/30 bg-teal-50 px-3 text-xs font-bold text-teal-900 active:bg-teal-100 disabled:opacity-50"
+              >
+                <Send className="h-3.5 w-3.5" />
+                テスト通知
               </button>
             </div>
-          </div>
 
-          <div className="grid grid-cols-2 gap-2 pt-1">
-            <button
-              type="button"
-              disabled={notifyBusy}
-              onClick={() => void handleSaveAndSyncNotifications()}
-              className="flex min-h-12 items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-3 text-xs font-bold text-white active:bg-teal-800 disabled:opacity-50"
-            >
-              <RefreshCw className={`h-4 w-4 ${notifyBusy ? 'animate-spin' : ''}`} />
-              保存して同期
-            </button>
-            <button
-              type="button"
-              disabled={notifyBusy}
-              onClick={() => void handleSendTestNotification()}
-              className="flex min-h-12 items-center justify-center gap-1.5 rounded-xl border border-teal-700/30 bg-teal-50 px-3 text-xs font-bold text-teal-900 active:bg-teal-100 disabled:opacity-50"
-            >
-              <Send className="h-4 w-4" />
-              テスト通知
-            </button>
+            {deviceSubscribed && (
+              <button
+                type="button"
+                disabled={notifyBusy}
+                onClick={() => void handleDisableDevicePush()}
+                className="flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl text-xs font-semibold text-[#5c6b66] active:bg-[#f7f6f2]"
+              >
+                <BellOff className="h-3.5 w-3.5" />
+                この端末の通知登録を解除
+              </button>
+            )}
           </div>
 
           {(notifyFeedback || syncState.error) && (
@@ -467,7 +525,7 @@ export function SettingsScreen() {
           )}
 
           <p className="text-[11px] leading-relaxed text-[#5c6b66]">
-            ※ 接続情報はこの端末内（IndexedDB）にのみ保存されます。設定後はタスク編集・完了のたびに今後60日分のまとめ通知が自動同期されます。
+            ※ 追加アプリ不要で「めぐり」から直接プッシュ通知が届きます。接続情報はこの端末内（IndexedDB）にのみ保存されます。
           </p>
         </div>
       </section>

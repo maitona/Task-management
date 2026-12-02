@@ -9,5 +9,5 @@
 
 ## ドキュメント
 - 設計書・確定仕様・開発ステップ: [`docs/design.md`](./docs/design.md)
-- まとめ通知サーバー（Cloudflare Workers + ntfy）セットアップ手順: [`worker/README.md`](./worker/README.md)
+- まとめ通知サーバー（Cloudflare Workers + Web Push）セットアップ手順: [`worker/README.md`](./worker/README.md)
 - 原案仕様書: `周期タスク管理アプリ 仕様書.pdf`

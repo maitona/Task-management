@@ -6,7 +6,11 @@ export type SyncResult =
   | { ok: false; error: string };
 
 export type TestNotificationResult =
-  | { ok: true }
+  | { ok: true; sentCount?: number }
+  | { ok: false; error: string };
+
+export type SubscribeResult =
+  | { ok: true; subscriptionCount: number }
   | { ok: false; error: string };
 
 export function normalizeWorkerUrl(url: string): string {
@@ -23,29 +27,28 @@ export function isValidWorkerUrl(url: string): boolean {
 }
 
 export function isNotificationConfigured(settings: Settings): boolean {
+  return isValidWorkerUrl(settings.workerUrl) && settings.workerToken.trim().length > 0;
+}
+
+export function isWebPushSupported(): boolean {
   return (
-    isValidWorkerUrl(settings.workerUrl) &&
-    settings.workerToken.trim().length > 0 &&
-    settings.ntfyTopic.trim().length > 0
+    typeof window !== 'undefined' &&
+    'serviceWorker' in navigator &&
+    'PushManager' in window &&
+    'Notification' in window
   );
 }
 
-export function generateRandomNtfyTopic(): string {
-  const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
-  const length = 16;
-  const bytes = new Uint8Array(length);
-  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
-    crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < length; i++) {
-      bytes[i] = Math.floor(Math.random() * 256);
-    }
+export function base64UrlToUint8Array(base64Url: string): Uint8Array<ArrayBuffer> {
+  const clean = base64Url.trim().replace(/-/g, '+').replace(/_/g, '/');
+  const pad = clean.length % 4 === 0 ? '' : '='.repeat(4 - (clean.length % 4));
+  const raw = atob(clean + pad);
+  const buffer = new ArrayBuffer(raw.length);
+  const output = new Uint8Array(buffer);
+  for (let i = 0; i < raw.length; i++) {
+    output[i] = raw.charCodeAt(i);
   }
-  let suffix = '';
-  for (let i = 0; i < length; i++) {
-    suffix += alphabet[bytes[i] % alphabet.length];
-  }
-  return `meguri-${suffix}`;
+  return output;
 }
 
 async function parseErrorMessage(response: Response): Promise<string> {
@@ -63,6 +66,152 @@ async function parseErrorMessage(response: Response): Promise<string> {
   return `Worker との通信に失敗しました（HTTP ${response.status}）。`;
 }
 
+export async function getExistingPushSubscription(): Promise<PushSubscription | null> {
+  if (!isWebPushSupported()) {
+    return null;
+  }
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    return await reg.pushManager.getSubscription();
+  } catch {
+    return null;
+  }
+}
+
+export async function subscribeDeviceForWebPush(
+  settings: Settings,
+  fetchImpl: typeof fetch = fetch,
+): Promise<SubscribeResult> {
+  if (!isValidWorkerUrl(settings.workerUrl)) {
+    return {
+      ok: false,
+      error: 'Worker URL は https:// から始まる URL を入力してください。',
+    };
+  }
+  if (!settings.workerToken.trim()) {
+    return { ok: false, error: '認証トークンを入力してください。' };
+  }
+  if (!isWebPushSupported()) {
+    return {
+      ok: false,
+      error:
+        'このブラウザ環境では Web Push を利用できません（iPhone の場合はホーム画面に追加した「めぐり」から開いてください）。',
+    };
+  }
+
+  const permission = await Notification.requestPermission();
+  if (permission !== 'granted') {
+    return {
+      ok: false,
+      error: '通知の許可がオフになっています。端末またはブラウザの通知設定で許可してください。',
+    };
+  }
+
+  const baseUrl = normalizeWorkerUrl(settings.workerUrl);
+  const token = settings.workerToken.trim();
+
+  // 1. Fetch VAPID public key from Worker
+  let vapidPublicKey: string;
+  try {
+    const keyRes = await fetchImpl(`${baseUrl}/vapid-public-key`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!keyRes.ok) {
+      return { ok: false, error: await parseErrorMessage(keyRes) };
+    }
+    const keyJson = (await keyRes.json()) as { publicKey?: string };
+    if (!keyJson.publicKey) {
+      return {
+        ok: false,
+        error: 'Worker から VAPID 公開鍵を取得できませんでした。VAPID_JWK の設定を確認してください。',
+      };
+    }
+    vapidPublicKey = keyJson.publicKey;
+  } catch {
+    return {
+      ok: false,
+      error: 'Worker に接続できませんでした。URL や通信状態を確認してください。',
+    };
+  }
+
+  // 2. Subscribe via PushManager
+  let subscription: PushSubscription;
+  try {
+    const registration = await navigator.serviceWorker.ready;
+    const existing = await registration.pushManager.getSubscription();
+    if (existing) {
+      // Re-subscribe cleanly so VAPID key rotation is always handled
+      await existing.unsubscribe();
+    }
+    subscription = await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: base64UrlToUint8Array(vapidPublicKey),
+    });
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? `端末の通知登録に失敗しました: ${err.message}`
+          : '端末の通知登録に失敗しました。',
+    };
+  }
+
+  // 3. Send subscription to Worker
+  const subJson = subscription.toJSON();
+  try {
+    const subRes = await fetchImpl(`${baseUrl}/subscribe`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        endpoint: subJson.endpoint,
+        keys: subJson.keys,
+      }),
+    });
+    if (!subRes.ok) {
+      return { ok: false, error: await parseErrorMessage(subRes) };
+    }
+    const data = (await subRes.json()) as { subscriptionCount?: number };
+    return { ok: true, subscriptionCount: data.subscriptionCount ?? 1 };
+  } catch {
+    return {
+      ok: false,
+      error: '購読情報のサーバー保存に失敗しました。通信状態を確認してください。',
+    };
+  }
+}
+
+export async function unsubscribeDeviceForWebPush(
+  settings: Settings,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const existing = await getExistingPushSubscription();
+    if (existing) {
+      const endpoint = existing.endpoint;
+      await existing.unsubscribe();
+      if (isNotificationConfigured(settings)) {
+        const baseUrl = normalizeWorkerUrl(settings.workerUrl);
+        await fetchImpl(`${baseUrl}/unsubscribe`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${settings.workerToken.trim()}`,
+          },
+          body: JSON.stringify({ endpoint }),
+        }).catch(() => undefined);
+      }
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'この端末の通知解除に失敗しました。' };
+  }
+}
+
 export async function syncNotificationsToWorker(
   tasks: readonly Task[],
   settings: Settings,
@@ -77,9 +226,6 @@ export async function syncNotificationsToWorker(
   }
   if (!settings.workerToken.trim()) {
     return { ok: false, error: '認証トークンを入力してください。' };
-  }
-  if (!settings.ntfyTopic.trim()) {
-    return { ok: false, error: 'ntfy トピック名を入力してください。' };
   }
 
   const baseUrl = normalizeWorkerUrl(settings.workerUrl);
@@ -126,9 +272,6 @@ export async function sendTestNotification(
   if (!settings.workerToken.trim()) {
     return { ok: false, error: '認証トークンを入力してください。' };
   }
-  if (!settings.ntfyTopic.trim()) {
-    return { ok: false, error: 'ntfy トピック名を入力してください。' };
-  }
 
   const baseUrl = normalizeWorkerUrl(settings.workerUrl);
 
@@ -140,7 +283,6 @@ export async function sendTestNotification(
         Authorization: `Bearer ${settings.workerToken.trim()}`,
       },
       body: JSON.stringify({
-        ntfyTopic: settings.ntfyTopic.trim(),
         notifyTime: settings.notifyTime,
       }),
     });
@@ -149,7 +291,8 @@ export async function sendTestNotification(
       return { ok: false, error: await parseErrorMessage(response) };
     }
 
-    return { ok: true };
+    const body = (await response.json().catch(() => ({}))) as { sentCount?: number };
+    return { ok: true, sentCount: body.sentCount };
   } catch {
     return {
       ok: false,

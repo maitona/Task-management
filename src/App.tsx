@@ -1,16 +1,17 @@
-import { useRef, useState, type ChangeEvent } from 'react';
+import { useMemo, useState } from 'react';
 import {
   CalendarDays,
   CheckCircle2,
-  Database,
-  Download,
+  ChevronRight,
+  Plus,
   Settings,
-  Smartphone,
-  Upload,
 } from 'lucide-react';
-import { downloadBackupJson, readBackupFile } from './db';
+import { SettingsScreen } from './components/SettingsScreen';
+import { TaskEditorSheet } from './components/TaskEditorSheet';
+import { formatFrequencyLabel } from './logic';
 import { useAppData } from './store/AppDataContext';
-import { formatJapaneseDate, isStandaloneDisplayMode } from './utils/pwa';
+import type { Task } from './types/domain';
+import { formatJapaneseDate } from './utils/pwa';
 
 type TabKey = 'today' | 'calendar' | 'settings';
 
@@ -20,66 +21,32 @@ const TABS: { key: TabKey; label: string; icon: typeof CheckCircle2 }[] = [
   { key: 'settings', label: '設定', icon: Settings },
 ];
 
-function detectStandalone(): boolean {
-  if (typeof window === 'undefined') {
-    return false;
-  }
-  const nav = window.navigator as Navigator & { standalone?: boolean };
-  return isStandaloneDisplayMode(window.matchMedia?.bind(window), nav.standalone);
-}
-
 export function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('today');
-  const [backupMessage, setBackupMessage] = useState<{
-    type: 'success' | 'error';
-    text: string;
-  } | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingTask, setEditingTask] = useState<Task | null>(null);
 
-  const { ready, error, tasks, genres, exportJson, importJson } = useAppData();
+  const { ready, error, tasks, genres, settings, saveTask, removeTask } = useAppData();
   const todayLabel = formatJapaneseDate(new Date());
-  const standalone = detectStandalone();
 
-  const handleExport = async () => {
-    try {
-      const json = await exportJson();
-      downloadBackupJson(json);
-      setBackupMessage({
-        type: 'success',
-        text: 'バックアップ（JSON）を書き出しました。',
-      });
-    } catch {
-      setBackupMessage({
-        type: 'error',
-        text: 'バックアップの書き出しに失敗しました。',
-      });
-    }
+  const genreMap = useMemo(
+    () => new Map(genres.map((g) => [g.id, g])),
+    [genres],
+  );
+
+  const openCreateSheet = () => {
+    setEditingTask(null);
+    setEditorOpen(true);
   };
 
-  const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) {
-      return;
-    }
+  const openEditSheet = (task: Task) => {
+    setEditingTask(task);
+    setEditorOpen(true);
+  };
 
-    try {
-      const raw = await readBackupFile(file);
-      const result = await importJson(raw);
-      if (result.ok) {
-        setBackupMessage({
-          type: 'success',
-          text: `復元しました（ジャンル ${result.genreCount}件 / タスク ${result.taskCount}件）。`,
-        });
-      } else {
-        setBackupMessage({ type: 'error', text: result.error });
-      }
-    } catch {
-      setBackupMessage({
-        type: 'error',
-        text: 'ファイルの読み込みに失敗しました。',
-      });
-    }
+  const closeEditor = () => {
+    setEditorOpen(false);
+    setEditingTask(null);
   };
 
   return (
@@ -98,120 +65,117 @@ export function App() {
         </div>
       </header>
 
-      <main className="flex-1 space-y-4 px-4 pt-5 pb-28">
+      <main className="flex-1 space-y-4 px-4 pt-4 pb-32">
         {error && (
           <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
             {error}
           </div>
         )}
 
-        <section className="rounded-2xl border border-teal-900/10 bg-white p-5 shadow-xs">
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-800">
-              <Smartphone className="h-3.5 w-3.5" />
-              {standalone ? 'ホーム画面アプリ（standalone）' : 'ブラウザ表示中'}
-            </span>
-            <span className="text-xs font-medium text-[#5c6b66]">Step 3</span>
-          </div>
-
-          {activeTab === 'today' && (
-            <div className="mt-4 space-y-3">
-              <h2 className="text-lg font-bold text-teal-950">今日のリスト</h2>
-              <p className="text-sm leading-relaxed text-[#5c6b66]">
-                端末内データ保存（IndexedDB）と JSON バックアップの準備が完了しました。次の Step 4 でタスク作成・設定画面を実装します。
-              </p>
-              <div className="flex items-center gap-2 rounded-xl bg-[#f7f6f2] px-3.5 py-2.5 text-xs text-[#4b5a55]">
-                <Database className="h-4 w-4 shrink-0 text-teal-700" />
-                <span>
-                  {ready
-                    ? `保存データ: ジャンル ${genres.length}件 ／ タスク ${tasks.length}件`
-                    : '端末内データを読み込み中...'}
-                </span>
-              </div>
+        {activeTab === 'today' && (
+          <section className="space-y-3">
+            <div className="flex items-center justify-between px-1">
+              <h2 className="text-base font-bold text-teal-950">登録済みのタスク</h2>
+              <span className="text-xs font-medium text-[#5c6b66]">
+                {ready ? `${tasks.length}件` : '読込中...'}
+              </span>
             </div>
-          )}
 
-          {activeTab === 'calendar' && (
-            <div className="mt-4 space-y-3">
-              <h2 className="text-lg font-bold text-teal-950">カレンダー</h2>
-              <p className="text-sm leading-relaxed text-[#5c6b66]">
-                Step 5 で月カレンダー表示とジャンル切替トグルを実装予定です。
-              </p>
-            </div>
-          )}
-
-          {activeTab === 'settings' && (
-            <div className="mt-4 space-y-4">
-              <div>
-                <h2 className="text-lg font-bold text-teal-950">設定</h2>
-                <p className="mt-1 text-xs text-[#5c6b66]">
-                  初期ジャンル {genres.length}件・タスク {tasks.length}件 が端末内（IndexedDB）に保存されています。
+            {ready && tasks.length === 0 ? (
+              <div className="rounded-2xl border border-teal-900/10 bg-white p-6 text-center shadow-xs">
+                <p className="text-sm font-semibold text-teal-950">
+                  まだタスクが登録されていません
                 </p>
+                <p className="mt-1.5 text-xs leading-relaxed text-[#5c6b66]">
+                  右下の「＋」ボタンから、洗濯や筋トレなどの周期タスクを追加してみましょう。
+                </p>
+                <button
+                  type="button"
+                  onClick={openCreateSheet}
+                  className="mt-4 inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-teal-700 px-5 text-sm font-bold text-white shadow-xs active:bg-teal-800"
+                >
+                  <Plus className="h-4 w-4" />
+                  最初のタスクを追加
+                </button>
               </div>
-
-              <div className="space-y-2 rounded-xl bg-[#f7f6f2] p-3.5">
-                <div className="text-xs font-semibold text-teal-900">登録ジャンル</div>
-                <div className="flex flex-wrap gap-2">
-                  {genres.map((genre) => (
-                    <span
-                      key={genre.id}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-medium text-[#1c2422] shadow-2xs"
-                    >
-                      <span
-                        className="h-2.5 w-2.5 rounded-full"
-                        style={{ backgroundColor: genre.color }}
-                      />
-                      {genre.name}
-                    </span>
-                  ))}
-                </div>
-              </div>
-
+            ) : (
               <div className="space-y-2.5">
-                <div className="text-sm font-semibold text-teal-950">
-                  データバックアップ（JSON）
-                </div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => void handleExport()}
-                    className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-teal-700 px-3 text-sm font-semibold text-white active:bg-teal-800"
-                  >
-                    <Download className="h-4 w-4" />
-                    書き出す
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-teal-700/30 bg-teal-50 px-3 text-sm font-semibold text-teal-900 active:bg-teal-100"
-                  >
-                    <Upload className="h-4 w-4" />
-                    読み込む
-                  </button>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="application/json,.json"
-                    className="hidden"
-                    onChange={(e) => void handleFileChange(e)}
-                  />
-                </div>
-                {backupMessage && (
-                  <p
-                    className={`rounded-xl px-3.5 py-2.5 text-xs font-medium ${
-                      backupMessage.type === 'success'
-                        ? 'bg-teal-50 text-teal-800'
-                        : 'bg-red-50 text-red-700'
-                    }`}
-                  >
-                    {backupMessage.text}
-                  </p>
-                )}
+                {tasks.map((task) => {
+                  const genre = genreMap.get(task.genreId);
+                  const freqLabel = formatFrequencyLabel(
+                    task.count,
+                    task.periodLength,
+                    task.periodUnit,
+                  );
+                  return (
+                    <button
+                      key={task.id}
+                      type="button"
+                      onClick={() => openEditSheet(task)}
+                      className="flex min-h-16 w-full items-center justify-between gap-3 rounded-2xl border border-teal-900/10 bg-white px-4 py-3 text-left shadow-xs active:bg-teal-50/60"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span
+                          className="h-9 w-1.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: genre?.color ?? '#0f766e' }}
+                        />
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-bold text-teal-950">
+                            {task.name}
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[#5c6b66]">
+                            <span className="font-semibold text-teal-800">
+                              {freqLabel}
+                            </span>
+                            {genre && (
+                              <span className="rounded-full bg-[#f7f6f2] px-2 py-0.5 text-[11px]">
+                                {genre.name}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-[#8c9b96]" />
+                    </button>
+                  );
+                })}
               </div>
-            </div>
-          )}
-        </section>
+            )}
+
+            <p className="px-1 text-[11px] leading-relaxed text-[#5c6b66]">
+              タスクをタップして編集できます。当日リスト・チェック完了・繰り越し表示は Step 6 で追加します。
+            </p>
+          </section>
+        )}
+
+        {activeTab === 'calendar' && (
+          <section className="rounded-2xl border border-teal-900/10 bg-white p-5 shadow-xs">
+            <h2 className="text-base font-bold text-teal-950">カレンダー</h2>
+            <p className="mt-2 text-sm leading-relaxed text-[#5c6b66]">
+              次の Step 5 で月カレンダー表示とジャンル切替トグルを実装します。
+            </p>
+            <p className="mt-2 text-xs text-teal-800">
+              現在の登録タスク: {tasks.length}件（配置準備完了）
+            </p>
+          </section>
+        )}
+
+        {activeTab === 'settings' && <SettingsScreen />}
       </main>
+
+      {/* Thumb-friendly Floating "+" Button */}
+      {activeTab !== 'settings' && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-24 z-30 mx-auto flex max-w-md justify-end px-4">
+          <button
+            type="button"
+            onClick={openCreateSheet}
+            aria-label="新しいタスクを追加"
+            className="pointer-events-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-teal-700 text-white shadow-lg shadow-teal-950/20 active:scale-95 active:bg-teal-800"
+          >
+            <Plus className="h-7 w-7" strokeWidth={2.5} />
+          </button>
+        </div>
+      )}
 
       <nav
         aria-label="メインナビゲーション"
@@ -239,6 +203,17 @@ export function App() {
           })}
         </div>
       </nav>
+
+      {editorOpen && (
+        <TaskEditorSheet
+          editingTask={editingTask}
+          genres={genres}
+          settings={settings}
+          onSave={saveTask}
+          onDelete={removeTask}
+          onClose={closeEditor}
+        />
+      )}
     </div>
   );
 }

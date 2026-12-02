@@ -1,15 +1,9 @@
-import { useMemo, useState } from 'react';
-import {
-  CalendarDays,
-  CheckCircle2,
-  ChevronRight,
-  Plus,
-  Settings,
-} from 'lucide-react';
+import { useState } from 'react';
+import { CalendarDays, CheckCircle2, Plus, Settings } from 'lucide-react';
 import { CalendarScreen } from './components/CalendarScreen';
 import { SettingsScreen } from './components/SettingsScreen';
 import { TaskEditorSheet } from './components/TaskEditorSheet';
-import { formatFrequencyLabel } from './logic';
+import { TodayScreen } from './components/TodayScreen';
 import { useAppData } from './store/AppDataContext';
 import type { Task } from './types/domain';
 import { formatJapaneseDate } from './utils/pwa';
@@ -29,11 +23,6 @@ export function App() {
 
   const { ready, error, tasks, genres, settings, saveTask, removeTask } = useAppData();
   const todayLabel = formatJapaneseDate(new Date());
-
-  const genreMap = useMemo(
-    () => new Map(genres.map((g) => [g.id, g])),
-    [genres],
-  );
 
   const openCreateSheet = () => {
     setEditingTask(null);
@@ -74,79 +63,14 @@ export function App() {
         )}
 
         {activeTab === 'today' && (
-          <section className="space-y-3">
-            <div className="flex items-center justify-between px-1">
-              <h2 className="text-base font-bold text-teal-950">登録済みのタスク</h2>
-              <span className="text-xs font-medium text-[#5c6b66]">
-                {ready ? `${tasks.length}件` : '読込中...'}
-              </span>
-            </div>
-
-            {ready && tasks.length === 0 ? (
-              <div className="rounded-2xl border border-teal-900/10 bg-white p-6 text-center shadow-xs">
-                <p className="text-sm font-semibold text-teal-950">
-                  まだタスクが登録されていません
-                </p>
-                <p className="mt-1.5 text-xs leading-relaxed text-[#5c6b66]">
-                  右下の「＋」ボタンから、洗濯や筋トレなどの周期タスクを追加してみましょう。
-                </p>
-                <button
-                  type="button"
-                  onClick={openCreateSheet}
-                  className="mt-4 inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-teal-700 px-5 text-sm font-bold text-white shadow-xs active:bg-teal-800"
-                >
-                  <Plus className="h-4 w-4" />
-                  最初のタスクを追加
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {tasks.map((task) => {
-                  const genre = genreMap.get(task.genreId);
-                  const freqLabel = formatFrequencyLabel(
-                    task.count,
-                    task.periodLength,
-                    task.periodUnit,
-                  );
-                  return (
-                    <button
-                      key={task.id}
-                      type="button"
-                      onClick={() => openEditSheet(task)}
-                      className="flex min-h-16 w-full items-center justify-between gap-3 rounded-2xl border border-teal-900/10 bg-white px-4 py-3 text-left shadow-xs active:bg-teal-50/60"
-                    >
-                      <div className="flex min-w-0 items-center gap-3">
-                        <span
-                          className="h-9 w-1.5 shrink-0 rounded-full"
-                          style={{ backgroundColor: genre?.color ?? '#0f766e' }}
-                        />
-                        <div className="min-w-0">
-                          <div className="truncate text-sm font-bold text-teal-950">
-                            {task.name}
-                          </div>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[#5c6b66]">
-                            <span className="font-semibold text-teal-800">
-                              {freqLabel}
-                            </span>
-                            {genre && (
-                              <span className="rounded-full bg-[#f7f6f2] px-2 py-0.5 text-[11px]">
-                                {genre.name}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                      <ChevronRight className="h-4 w-4 shrink-0 text-[#8c9b96]" />
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            <p className="px-1 text-[11px] leading-relaxed text-[#5c6b66]">
-              タスクをタップして編集できます。当日リスト・チェック完了・繰り越し表示は Step 6 で追加します。
-            </p>
-          </section>
+          <TodayScreen
+            ready={ready}
+            tasks={tasks}
+            genres={genres}
+            onSaveTask={saveTask}
+            onEditTask={openEditSheet}
+            onOpenCreate={openCreateSheet}
+          />
         )}
 
         {activeTab === 'calendar' && (

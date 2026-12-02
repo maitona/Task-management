@@ -5,8 +5,12 @@ interface ShiftChoiceDialogProps {
   description: string;
   onceLabel: string;
   onceDescription: string;
+  onceDisabled?: boolean;
+  onceDisabledReason?: string | null;
   shiftLabel: string;
   shiftDescription: string;
+  shiftDisabled?: boolean;
+  shiftDisabledReason?: string | null;
   onChoose: (mode: 'once' | 'shift') => void;
   onCancel: () => void;
 }
@@ -16,8 +20,12 @@ export function ShiftChoiceDialog({
   description,
   onceLabel,
   onceDescription,
+  onceDisabled = false,
+  onceDisabledReason = null,
   shiftLabel,
   shiftDescription,
+  shiftDisabled = false,
+  shiftDisabledReason = null,
   onChoose,
   onCancel,
 }: ShiftChoiceDialogProps) {
@@ -47,29 +55,39 @@ export function ShiftChoiceDialog({
         <div className="mt-4 space-y-2.5">
           <button
             type="button"
+            disabled={onceDisabled}
             onClick={() => onChoose('once')}
-            className="flex min-h-18 w-full items-center gap-3.5 rounded-2xl border border-teal-900/15 bg-[#f7f6f2] px-4 py-3 text-left active:bg-teal-50"
+            className="flex min-h-18 w-full items-center gap-3.5 rounded-2xl border border-teal-900/15 bg-[#f7f6f2] px-4 py-3 text-left active:bg-teal-50 disabled:opacity-45"
           >
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-teal-800 shadow-2xs">
               <CalendarClock className="h-5 w-5" />
             </div>
             <div className="min-w-0">
               <div className="text-sm font-bold text-teal-950">{onceLabel}</div>
-              <div className="mt-0.5 text-xs text-[#5c6b66]">{onceDescription}</div>
+              <div className="mt-0.5 text-xs text-[#5c6b66]">
+                {onceDisabled && onceDisabledReason
+                  ? onceDisabledReason
+                  : onceDescription}
+              </div>
             </div>
           </button>
 
           <button
             type="button"
+            disabled={shiftDisabled}
             onClick={() => onChoose('shift')}
-            className="flex min-h-18 w-full items-center gap-3.5 rounded-2xl border border-teal-700 bg-teal-700 px-4 py-3 text-left text-white shadow-xs active:bg-teal-800"
+            className="flex min-h-18 w-full items-center gap-3.5 rounded-2xl border border-teal-700 bg-teal-700 px-4 py-3 text-left text-white shadow-xs active:bg-teal-800 disabled:opacity-45"
           >
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/15 text-white">
               <CalendarRange className="h-5 w-5" />
             </div>
             <div className="min-w-0">
               <div className="text-sm font-bold">{shiftLabel}</div>
-              <div className="mt-0.5 text-xs text-teal-100">{shiftDescription}</div>
+              <div className="mt-0.5 text-xs text-teal-100">
+                {shiftDisabled && shiftDisabledReason
+                  ? shiftDisabledReason
+                  : shiftDescription}
+              </div>
             </div>
           </button>
         </div>

@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { CalendarDays, CheckCircle2, Plus, Settings } from 'lucide-react';
 import { CalendarScreen } from './components/CalendarScreen';
+import { OccurrenceBottomSheet } from './components/OccurrenceBottomSheet';
 import { SettingsScreen } from './components/SettingsScreen';
 import { TaskEditorSheet } from './components/TaskEditorSheet';
 import { TodayScreen } from './components/TodayScreen';
+import type { DayOccurrenceItem } from './logic';
 import { useAppData } from './store/AppDataContext';
 import type { Task } from './types/domain';
 import { formatJapaneseDate } from './utils/pwa';
@@ -20,9 +22,17 @@ export function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('today');
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [selectedOccurrence, setSelectedOccurrence] =
+    useState<DayOccurrenceItem | null>(null);
+  const [calendarFeedback, setCalendarFeedback] = useState<string | null>(null);
 
   const { ready, error, tasks, genres, settings, saveTask, removeTask } = useAppData();
   const todayLabel = formatJapaneseDate(new Date());
+
+  const genreMap = useMemo(
+    () => new Map(genres.map((g) => [g.id, g])),
+    [genres],
+  );
 
   const openCreateSheet = () => {
     setEditingTask(null);
@@ -74,11 +84,25 @@ export function App() {
         )}
 
         {activeTab === 'calendar' && (
-          <CalendarScreen
-            tasks={tasks}
-            genres={genres}
-            onSelectOccurrence={(item) => openEditSheet(item.task)}
-          />
+          <div className="space-y-3">
+            {calendarFeedback && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-teal-700/15 bg-teal-50 px-3.5 py-2.5 text-xs font-semibold text-teal-900">
+                <span>{calendarFeedback}</span>
+                <button
+                  type="button"
+                  onClick={() => setCalendarFeedback(null)}
+                  className="shrink-0 text-[11px] font-bold text-teal-700"
+                >
+                  閉じる
+                </button>
+              </div>
+            )}
+            <CalendarScreen
+              tasks={tasks}
+              genres={genres}
+              onSelectOccurrence={(item) => setSelectedOccurrence(item)}
+            />
+          </div>
         )}
 
         {activeTab === 'settings' && <SettingsScreen />}
@@ -124,6 +148,18 @@ export function App() {
           })}
         </div>
       </nav>
+
+      {selectedOccurrence && (
+        <OccurrenceBottomSheet
+          item={selectedOccurrence}
+          genre={genreMap.get(selectedOccurrence.task.genreId)}
+          onSaveTask={saveTask}
+          onDeleteTask={removeTask}
+          onEditTask={openEditSheet}
+          onFeedback={setCalendarFeedback}
+          onClose={() => setSelectedOccurrence(null)}
+        />
+      )}
 
       {editorOpen && (
         <TaskEditorSheet

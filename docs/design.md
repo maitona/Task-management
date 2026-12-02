@@ -31,7 +31,7 @@
 ### セキュリティ・運用ルール（Public リポジトリ前提）
 - GitHub Pages の無料利用のためリポジトリは Public を想定。
 - ユーザーのタスクデータは端末内（IndexedDB）のみに保存され、リポジトリには含まれない。
-- **Cloudflare Worker URL・秘密の認証トークン・ntfy のランダムトピック名はソースコードに一切書かず**、アプリの設定画面から入力して端末内に保存する。
+- **Cloudflare Worker URL・秘密の認証トークン（`AUTH_TOKEN`）・VAPID 秘密鍵（`VAPID_JWK`）・KV Namespace ID はソースコードに一切書かず**、Worker の Secrets とアプリ設定画面（端末内 IndexedDB）のみで管理する。
 - アプリが編集されるたびに、今後60日分の「日付 → まとめ通知文」と通知時刻を Worker へ送信する（完了したタスクは通知文から除外）。
 
 ---
@@ -157,7 +157,7 @@
 - `notifyEnabled: boolean`
 - `workerUrl: string`（端末内のみ保存）
 - `workerToken: string`（端末内のみ保存）
-- `ntfyTopic: string`（端末内のみ保存）
+- `ntfyTopic: string`（旧設定との互換用・Web Push 構成では未使用）
 
 ---
 
@@ -187,7 +187,7 @@
   - 移動時の「この回だけ／次回以降もずらす」2択フローと過去記録保持の結合確認
 - [x] **Step 8: ドラッグ＆ドロップ対応**
   - `@dnd-kit` でカレンダー上のタスクを別日付へドラッグ移動できるように拡張（スマホのスクロール干渉対策含む）
-- [ ] **Step 9: まとめ通知（Cloudflare Workers + KV + ntfy）**
-  - 今後60日分の「日付 → まとめ通知文」と通知時刻の生成・Worker 送信処理
-  - Cloudflare Worker（15分おき Cron 照合 → `ntfy` 送信）の実装・デプロイ
-  - 設定画面の通知設定欄・テスト通知ボタンの実装と実機受信確認
+- [x] **Step 9: まとめ通知（Cloudflare Workers + KV + Web Push）**
+  - 今後60日分の「日付 → まとめ通知文」と通知時刻の生成・Worker 自動同期処理
+  - Cloudflare Worker（15分おき Cron 照合 → RFC 8291/8292 Web Push 送信）とカスタム Service Worker（`src/sw.ts`）の実装・デプロイ
+  - 設定画面の通知設定欄・端末通知登録ボタン・テスト通知ボタンの実装と実機受信確認

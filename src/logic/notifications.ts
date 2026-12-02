@@ -6,14 +6,36 @@ import { getTodayTasks } from './today';
 
 export const NOTIFICATION_HORIZON_DAYS = 60;
 
+const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+
 export interface NotificationSyncPayload {
   enabled: boolean;
   notifyTime: string;
   timezone: 'Asia/Tokyo';
   ntfyTopic: string;
-  /** Map of YYYY-MM-DD -> summary notification text (only days with >=1 uncompleted task) */
+  /** Legacy map of YYYY-MM-DD -> summary notification text (default notifyTime tasks) */
   days: Record<DateString, string>;
+  /** Per-date, per-15min-slot map: slots[YYYY-MM-DD][HH:MM] = summary notification text */
+  slots: Record<DateString, Record<string, string>>;
   updatedAt: string;
+}
+
+/** Returns true unless per-task notifications are explicitly disabled. */
+export function isTaskNotificationEnabled(
+  task: Pick<Task, 'notifyEnabled'>,
+): boolean {
+  return task.notifyEnabled !== false;
+}
+
+/** Resolves the effective HH:MM notification slot for a task. */
+export function resolveTaskNotifyTime(
+  task: Pick<Task, 'notifyTime'>,
+  defaultNotifyTime: string,
+): string {
+  if (typeof task.notifyTime === 'string' && TIME_PATTERN.test(task.notifyTime)) {
+    return task.notifyTime;
+  }
+  return defaultNotifyTime;
 }
 
 /**
@@ -31,68 +53,131 @@ export function formatSummaryNotification(taskNames: readonly string[]): string 
 }
 
 /**
- * Generates a map of `date -> summary notification message` for the next `horizonDays` (default 60)
- * starting from `today`:
+ * Generates a map of `date -> (timeSlot -> summary message)` for the next `horizonDays` (default 60):
+ * - Excludes tasks whose `notifyEnabled === false`.
+ * - Groups tasks scheduled on the same date and same effective notify time into one summary message.
  * - On `today`: includes uncompleted scheduled tasks AND uncompleted overdue carry-over tasks.
  * - On future days (`today + 1` .. `today + horizonDays - 1`): includes scheduled tasks that are
- *   not already marked done on that date.
- * - Days with no uncompleted tasks are omitted so no notification is sent on task-free days.
+ *   not already done on that date (and excludes already-completed single events).
+ */
+export function buildNotificationSlotsMap(
+  tasks: readonly Task[],
+  defaultNotifyTime: string,
+  today: DateString,
+  horizonDays: number = NOTIFICATION_HORIZON_DAYS,
+): Record<DateString, Record<string, string>> {
+  if (horizonDays <= 0 || tasks.length === 0) {
+    return {};
+  }
+
+  const enabledTasks = tasks.filter(isTaskNotificationEnabled);
+  if (enabledTasks.length === 0) {
+    return {};
+  }
+
+  // date -> (timeSlot -> task names[])
+  const namesByDateAndSlot = new Map<DateString, Map<string, string[]>>();
+
+  const addEntry = (date: DateString, slot: string, taskName: string) => {
+    let bySlot = namesByDateAndSlot.get(date);
+    if (!bySlot) {
+      bySlot = new Map<string, string[]>();
+      namesByDateAndSlot.set(date, bySlot);
+    }
+    const list = bySlot.get(slot);
+    if (list) {
+      list.push(taskName);
+    } else {
+      bySlot.set(slot, [taskName]);
+    }
+  };
+
+  // 1. Today: scheduled uncompleted + overdue carry-over uncompleted
+  for (const item of getTodayTasks(enabledTasks, today)) {
+    if (item.completed) {
+      continue;
+    }
+    const slot = resolveTaskNotifyTime(item.task, defaultNotifyTime);
+    addEntry(today, slot, item.task.name);
+  }
+
+  // 2. Future days (today + 1 .. today + horizonDays - 1)
+  if (horizonDays > 1) {
+    const futureStart = addDays(today, 1);
+    const futureEnd = addDays(today, horizonDays - 1);
+
+    for (const task of enabledTasks) {
+      if (isSingleTask(task) && task.doneDates.length > 0) {
+        continue;
+      }
+      const doneSet = new Set(task.doneDates);
+      const scheduledDates = getScheduledDates(task, futureStart, futureEnd);
+      const slot = resolveTaskNotifyTime(task, defaultNotifyTime);
+
+      for (const date of scheduledDates) {
+        if (doneSet.has(date)) {
+          continue;
+        }
+        addEntry(date, slot, task.name);
+      }
+    }
+  }
+
+  const slots: Record<DateString, Record<string, string>> = {};
+  const sortedDates = Array.from(namesByDateAndSlot.keys()).sort();
+
+  for (const date of sortedDates) {
+    const bySlot = namesByDateAndSlot.get(date);
+    if (!bySlot) continue;
+
+    const sortedTimes = Array.from(bySlot.keys()).sort();
+    const daySlotMessages: Record<string, string> = {};
+
+    for (const time of sortedTimes) {
+      const msg = formatSummaryNotification(bySlot.get(time) ?? []);
+      if (msg !== null) {
+        daySlotMessages[time] = msg;
+      }
+    }
+
+    if (Object.keys(daySlotMessages).length > 0) {
+      slots[date] = daySlotMessages;
+    }
+  }
+
+  return slots;
+}
+
+/**
+ * Generates a map of `date -> summary notification message` for the next `horizonDays` (default 60)
+ * across all notification-enabled tasks (regardless of individual notify time).
  */
 export function buildNotificationDaysMap(
   tasks: readonly Task[],
   today: DateString,
   horizonDays: number = NOTIFICATION_HORIZON_DAYS,
 ): Record<DateString, string> {
-  if (horizonDays <= 0 || tasks.length === 0) {
-    return {};
-  }
-
+  const enabledTasks = tasks.filter(isTaskNotificationEnabled);
+  const unified = buildNotificationSlotsMap(enabledTasks, '00:00', today, horizonDays);
   const days: Record<DateString, string> = {};
 
-  // 1. Today: scheduled uncompleted + overdue carry-over uncompleted
-  const todayPendingNames = getTodayTasks(tasks, today)
-    .filter((item) => !item.completed)
-    .map((item) => item.task.name);
-
-  const todayMessage = formatSummaryNotification(todayPendingNames);
-  if (todayMessage !== null) {
-    days[today] = todayMessage;
-  }
-
-  if (horizonDays === 1) {
-    return days;
-  }
-
-  // 2. Future days (today + 1 .. today + horizonDays - 1)
-  const futureStart = addDays(today, 1);
-  const futureEnd = addDays(today, horizonDays - 1);
-  const namesByDate = new Map<DateString, string[]>();
-
-  for (const task of tasks) {
-    if (isSingleTask(task) && task.doneDates.length > 0) {
-      continue;
-    }
-    const doneSet = new Set(task.doneDates);
-    const scheduledDates = getScheduledDates(task, futureStart, futureEnd);
-
-    for (const date of scheduledDates) {
-      if (doneSet.has(date)) {
-        continue;
+  for (const [date, slotMap] of Object.entries(unified)) {
+    const allNames: string[] = [];
+    // If tasks had different times, merge them into a single summary string per date
+    const messages = Object.values(slotMap);
+    if (messages.length === 1) {
+      days[date] = messages[0];
+    } else {
+      for (const msg of messages) {
+        const matches = msg.matchAll(/『([^』]+)』/g);
+        for (const m of matches) {
+          allNames.push(m[1]);
+        }
       }
-      const list = namesByDate.get(date);
-      if (list) {
-        list.push(task.name);
-      } else {
-        namesByDate.set(date, [task.name]);
+      const merged = formatSummaryNotification(allNames);
+      if (merged !== null) {
+        days[date] = merged;
       }
-    }
-  }
-
-  const sortedFutureDates = Array.from(namesByDate.keys()).sort();
-  for (const date of sortedFutureDates) {
-    const msg = formatSummaryNotification(namesByDate.get(date) ?? []);
-    if (msg !== null) {
-      days[date] = msg;
     }
   }
 
@@ -106,12 +191,24 @@ export function buildNotificationSyncPayload(
   updatedAt: string = new Date().toISOString(),
   horizonDays: number = NOTIFICATION_HORIZON_DAYS,
 ): NotificationSyncPayload {
+  const slots = buildNotificationSlotsMap(tasks, settings.notifyTime, today, horizonDays);
+
+  // Backward-compatible `days` map for tasks scheduled on the global default notifyTime
+  const days: Record<DateString, string> = {};
+  for (const [date, slotMap] of Object.entries(slots)) {
+    const defaultMsg = slotMap[settings.notifyTime];
+    if (defaultMsg) {
+      days[date] = defaultMsg;
+    }
+  }
+
   return {
     enabled: settings.notifyEnabled,
     notifyTime: settings.notifyTime,
     timezone: 'Asia/Tokyo',
     ntfyTopic: settings.ntfyTopic.trim(),
-    days: buildNotificationDaysMap(tasks, today, horizonDays),
+    days,
+    slots,
     updatedAt,
   };
 }

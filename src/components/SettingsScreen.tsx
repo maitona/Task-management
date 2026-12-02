@@ -525,7 +525,7 @@ export function SettingsScreen() {
           )}
 
           <p className="text-[11px] leading-relaxed text-[#5c6b66]">
-            ※ 追加アプリ不要で「めぐり」から直接プッシュ通知が届きます。接続情報はこの端末内（IndexedDB）にのみ保存されます。
+            ※ 追加アプリ不要で「めぐり」から直接プッシュ通知が届きます。各タスク・予定の編集画面から個別の通知ON/OFFや時刻も設定できます（接続情報はこの端末内にのみ保存されます）。
           </p>
         </div>
       </section>

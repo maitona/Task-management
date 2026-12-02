@@ -1,8 +1,20 @@
 import { describe, expect, it } from 'vitest';
+import {
+  BACKUP_APP_ID,
+  BACKUP_VERSION,
+  parseAndValidateBackup,
+  serializeBackup,
+} from '../db/backup';
 import { DEFAULT_SETTINGS } from '../db/defaults';
-import { completeTaskOnDate, createTask, deleteOccurrenceOnce } from './mutations';
+import {
+  completeTaskOnDate,
+  createSingleTask,
+  createTask,
+  deleteOccurrenceOnce,
+} from './mutations';
 import {
   buildNotificationDaysMap,
+  buildNotificationSlotsMap,
   buildNotificationSyncPayload,
   formatSummaryNotification,
 } from './notifications';
@@ -118,5 +130,94 @@ describe('summary notifications builder (60-day horizon)', () => {
     expect(payload.timezone).toBe('Asia/Tokyo');
     expect(payload.ntfyTopic).toBe('meguri-test-topic');
     expect(Object.keys(payload.days)).toHaveLength(60);
+    expect(Object.keys(payload.slots)).toHaveLength(60);
+    expect(payload.slots['2026-12-02']?.['07:30']).toBe('今日は『ストレッチ』の日です');
+  });
+
+  it('supports per-task notification ON/OFF and custom time slots (including single events)', () => {
+    const morningDefault = createTask({
+      id: 't-default',
+      name: '洗濯機を回す',
+      genreId: 'g1',
+      count: 1,
+      periodLength: 2,
+      periodUnit: 'day',
+      startDate: '2026-12-02',
+      shiftMode: 'once',
+      missedMode: 'drop',
+    });
+
+    const muted = createTask({
+      id: 't-muted',
+      name: '観葉植物の水やり',
+      genreId: 'g1',
+      count: 1,
+      periodLength: 1,
+      periodUnit: 'day',
+      startDate: '2026-12-02',
+      shiftMode: 'once',
+      missedMode: 'drop',
+      notifyEnabled: false,
+    });
+
+    const nightCustom = createTask({
+      id: 't-night',
+      name: '筋トレ',
+      genreId: 'g2',
+      count: 1,
+      periodLength: 2,
+      periodUnit: 'day',
+      startDate: '2026-12-02',
+      shiftMode: 'once',
+      missedMode: 'drop',
+      notifyEnabled: true,
+      notifyTime: '21:00',
+    });
+
+    const singleNight = createSingleTask({
+      id: 't-single-night',
+      name: '書類確認',
+      genreId: 'g2',
+      date: '2026-12-02',
+      missedMode: 'carry',
+      notifyEnabled: true,
+      notifyTime: '21:00',
+    });
+
+    const slots = buildNotificationSlotsMap(
+      [morningDefault, muted, nightCustom, singleNight],
+      '07:30',
+      '2026-12-02',
+      5,
+    );
+
+    // Muted task never appears
+    expect(slots['2026-12-03']).toBeUndefined();
+    // Same date grouped cleanly by time slot
+    expect(slots['2026-12-02']).toEqual({
+      '07:30': '今日は『洗濯機を回す』の日です',
+      '21:00': '今日は『筋トレ』『書類確認』の日です',
+    });
+    expect(slots['2026-12-04']).toEqual({
+      '07:30': '今日は『洗濯機を回す』の日です',
+      '21:00': '今日は『筋トレ』の日です',
+    });
+
+    // Round-trip through JSON backup
+    const raw = serializeBackup({
+      app: BACKUP_APP_ID,
+      version: BACKUP_VERSION,
+      exportedAt: '2026-12-02T00:00:00.000Z',
+      data: {
+        genres: [{ id: 'g1', name: '家事', color: '#0f766e' }],
+        tasks: [muted, nightCustom],
+        settings: DEFAULT_SETTINGS,
+      },
+    });
+    const parsed = parseAndValidateBackup(raw);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.backup.data.tasks[0].notifyEnabled).toBe(false);
+    expect(parsed.backup.data.tasks[1].notifyTime).toBe('21:00');
   });
 });

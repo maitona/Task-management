@@ -146,6 +146,16 @@ function validateTask(raw: unknown, index: number): Task | string {
   if (!MISSED_MODES.has(raw.missedMode as MissedMode)) {
     return `タスク[${index}]の missedMode が不正です。`;
   }
+  if (raw.notifyEnabled !== undefined && typeof raw.notifyEnabled !== 'boolean') {
+    return `タスク[${index}]の通知設定（notifyEnabled）が不正です。`;
+  }
+  if (
+    raw.notifyTime !== undefined &&
+    raw.notifyTime !== null &&
+    !isValidTimeString(raw.notifyTime)
+  ) {
+    return `タスク[${index}]の通知時刻（notifyTime）は HH:MM 形式で指定してください。`;
+  }
   if (raw.endDate !== null && !isValidDateString(raw.endDate)) {
     return `タスク[${index}]の endDate が不正です。`;
   }
@@ -196,6 +206,10 @@ function validateTask(raw: unknown, index: number): Task | string {
     doneDates: [...raw.doneDates],
     shiftMode: raw.shiftMode as ShiftMode,
     missedMode: raw.missedMode as MissedMode,
+    ...(raw.notifyEnabled !== undefined ? { notifyEnabled: raw.notifyEnabled } : {}),
+    ...(raw.notifyTime !== undefined
+      ? { notifyTime: raw.notifyTime as string | null }
+      : {}),
   };
 }
 

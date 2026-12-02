@@ -13,6 +13,7 @@ import { sendWebPushNotification, vapidPublicKeyFromJwk } from './webpush.mjs';
 const SCHEDULE_KEY = 'schedule';
 const SUBSCRIPTIONS_KEY = 'subscriptions';
 const LAST_SENT_DATE_KEY = 'lastSentDate';
+const LAST_SENT_SLOTS_KEY = 'lastSentSlots';
 const APP_URL = 'https://maitona.github.io/Task-management/';
 
 function corsHeaders(origin) {
@@ -158,6 +159,19 @@ async function broadcastWebPush(env, payloadObj, fetchImpl = fetch) {
   return { ok: true, sentCount };
 }
 
+async function loadTodaySentSlots(env, todayJst) {
+  const raw = await env.MEGURI_KV.get(LAST_SENT_SLOTS_KEY);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const prefix = `${todayJst}@`;
+    return parsed.filter((item) => typeof item === 'string' && item.startsWith(prefix));
+  } catch {
+    return [];
+  }
+}
+
 export async function handleScheduled(env, now = new Date(), fetchImpl = fetch) {
   const raw = await env.MEGURI_KV.get(SCHEDULE_KEY);
   if (!raw) {
@@ -176,18 +190,44 @@ export async function handleScheduled(env, now = new Date(), fetchImpl = fetch) 
   }
 
   const { date: todayJst, slot: currentSlot } = getJstDateAndSlot(now);
-  if (schedule.notifyTime !== currentSlot) {
-    return { sent: false, reason: 'time_mismatch', todayJst, currentSlot };
+  const hasSlots =
+    schedule.slots &&
+    typeof schedule.slots === 'object' &&
+    !Array.isArray(schedule.slots);
+
+  let message = null;
+
+  if (hasSlots) {
+    const daySlots = schedule.slots[todayJst];
+    if (!daySlots || typeof daySlots !== 'object' || Object.keys(daySlots).length === 0) {
+      return { sent: false, reason: 'no_tasks_today', todayJst, currentSlot };
+    }
+    message = daySlots[currentSlot];
+    if (!message || typeof message !== 'string') {
+      return { sent: false, reason: 'time_mismatch', todayJst, currentSlot };
+    }
+  } else {
+    // Legacy payload fallback (single global notifyTime + days map)
+    if (schedule.notifyTime !== currentSlot) {
+      return { sent: false, reason: 'time_mismatch', todayJst, currentSlot };
+    }
+    message = schedule.days?.[todayJst];
+    if (!message || typeof message !== 'string') {
+      return { sent: false, reason: 'no_tasks_today', todayJst };
+    }
   }
 
-  const message = schedule.days?.[todayJst];
-  if (!message || typeof message !== 'string') {
-    return { sent: false, reason: 'no_tasks_today', todayJst };
+  const slotKey = `${todayJst}@${currentSlot}`;
+  const todaySentSlots = await loadTodaySentSlots(env, todayJst);
+  if (todaySentSlots.includes(slotKey)) {
+    return { sent: false, reason: 'already_sent', todayJst, currentSlot };
   }
 
-  const lastSentDate = await env.MEGURI_KV.get(LAST_SENT_DATE_KEY);
-  if (lastSentDate === todayJst) {
-    return { sent: false, reason: 'already_sent', todayJst };
+  if (!hasSlots) {
+    const lastSentDate = await env.MEGURI_KV.get(LAST_SENT_DATE_KEY);
+    if (lastSentDate === todayJst) {
+      return { sent: false, reason: 'already_sent', todayJst, currentSlot };
+    }
   }
 
   const pushRes = await broadcastWebPush(
@@ -196,6 +236,7 @@ export async function handleScheduled(env, now = new Date(), fetchImpl = fetch) 
       title: 'めぐり',
       body: message,
       url: APP_URL,
+      tag: `meguri-${todayJst}-${currentSlot}`,
     },
     fetchImpl,
   );
@@ -204,8 +245,12 @@ export async function handleScheduled(env, now = new Date(), fetchImpl = fetch) 
     return { sent: false, reason: 'push_failed', error: pushRes.error };
   }
 
-  await env.MEGURI_KV.put(LAST_SENT_DATE_KEY, todayJst);
-  return { sent: true, todayJst, message, sentCount: pushRes.sentCount };
+  const nextSentSlots = [...todaySentSlots, slotKey];
+  await env.MEGURI_KV.put(LAST_SENT_SLOTS_KEY, JSON.stringify(nextSentSlots));
+  if (!hasSlots) {
+    await env.MEGURI_KV.put(LAST_SENT_DATE_KEY, todayJst);
+  }
+  return { sent: true, todayJst, currentSlot, message, sentCount: pushRes.sentCount };
 }
 
 export default {
@@ -301,17 +346,19 @@ export default {
         typeof body?.enabled !== 'boolean' ||
         typeof body?.notifyTime !== 'string' ||
         typeof body?.days !== 'object' ||
-        body.days === null
+        body.days === null ||
+        (body.slots !== undefined &&
+          (typeof body.slots !== 'object' || body.slots === null || Array.isArray(body.slots)))
       ) {
         return jsonResponse({ error: 'Invalid sync payload' }, 400, origin);
       }
 
       await env.MEGURI_KV.put(SCHEDULE_KEY, JSON.stringify(body));
-      return jsonResponse(
-        { ok: true, dayCount: Object.keys(body.days).length },
-        200,
-        origin,
-      );
+      const dayCount =
+        body.slots && typeof body.slots === 'object'
+          ? Object.keys(body.slots).length
+          : Object.keys(body.days).length;
+      return jsonResponse({ ok: true, dayCount }, 200, origin);
     }
 
     if (url.pathname === '/test') {

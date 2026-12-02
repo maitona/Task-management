@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Calendar, Repeat, Trash2, X } from 'lucide-react';
+import { Bell, BellOff, Calendar, Clock, Repeat, Trash2, X } from 'lucide-react';
 import {
   addDays,
   clampCount,
@@ -9,6 +9,7 @@ import {
   getMaxCountForPeriod,
   getScheduledDates,
   isSingleTask,
+  isTaskNotificationEnabled,
   parseDate,
   toDateString,
   updateSingleTaskDate,
@@ -24,8 +25,12 @@ import type {
   Task,
   TaskKind,
 } from '../types/domain';
-import { createId } from '../utils/time';
+import { createId, stepTimeString } from '../utils/time';
 import { StepperControl } from './StepperControl';
+
+type TaskNotifyMode = 'default' | 'custom' | 'off';
+
+const CUSTOM_TIME_PRESETS = ['07:00', '12:00', '18:00', '21:00'] as const;
 
 interface TaskEditorSheetProps {
   /** Existing task when editing; null when creating a new task */
@@ -101,6 +106,14 @@ export function TaskEditorSheet({
   const [missedMode, setMissedMode] = useState<MissedMode>(
     editingTask?.missedMode ?? settings.defaultMissedMode,
   );
+  const [notifyMode, setNotifyMode] = useState<TaskNotifyMode>(() => {
+    if (!editingTask) return 'default';
+    if (!isTaskNotificationEnabled(editingTask)) return 'off';
+    return editingTask.notifyTime ? 'custom' : 'default';
+  });
+  const [customNotifyTime, setCustomNotifyTime] = useState<string>(
+    editingTask?.notifyTime ?? settings.notifyTime,
+  );
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -174,6 +187,9 @@ export function TaskEditorSheet({
     setValidationError(null);
     setSubmitting(true);
 
+    const resolvedNotifyEnabled = notifyMode !== 'off';
+    const resolvedNotifyTime = notifyMode === 'custom' ? customNotifyTime : null;
+
     try {
       let nextTask: Task;
       if (isSingle) {
@@ -188,6 +204,8 @@ export function TaskEditorSheet({
             name: trimmed,
             genreId,
             missedMode,
+            notifyEnabled: resolvedNotifyEnabled,
+            notifyTime: resolvedNotifyTime,
           };
         } else {
           nextTask = createSingleTask({
@@ -196,6 +214,8 @@ export function TaskEditorSheet({
             genreId,
             date: startDate,
             missedMode,
+            notifyEnabled: resolvedNotifyEnabled,
+            notifyTime: resolvedNotifyTime,
           });
         }
       } else if (editingTask) {
@@ -210,6 +230,8 @@ export function TaskEditorSheet({
           genreId,
           shiftMode,
           missedMode,
+          notifyEnabled: resolvedNotifyEnabled,
+          notifyTime: resolvedNotifyTime,
         };
 
         nextTask = frequencyChanged
@@ -230,6 +252,8 @@ export function TaskEditorSheet({
           startDate,
           shiftMode,
           missedMode,
+          notifyEnabled: resolvedNotifyEnabled,
+          notifyTime: resolvedNotifyTime,
         });
       }
 
@@ -565,6 +589,118 @@ export function TaskEditorSheet({
                 );
               })}
             </div>
+          </div>
+
+          {/* Per-Task Notification Settings */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold tracking-wide text-[#5c6b66]">
+                通知設定
+              </span>
+              {!settings.notifyEnabled && (
+                <span className="text-[10px] font-semibold text-amber-700">
+                  ※全体の通知がOFFです
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                {
+                  value: 'default' as const,
+                  label: '共通時刻',
+                  desc: `${settings.notifyTime}に通知`,
+                  icon: Bell,
+                },
+                {
+                  value: 'custom' as const,
+                  label: '個別時刻',
+                  desc: `${customNotifyTime}に通知`,
+                  icon: Clock,
+                },
+                {
+                  value: 'off' as const,
+                  label: '通知OFF',
+                  desc: '通知しない',
+                  icon: BellOff,
+                },
+              ].map((opt) => {
+                const selected = notifyMode === opt.value;
+                const Icon = opt.icon;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setNotifyMode(opt.value)}
+                    aria-pressed={selected}
+                    className={`flex min-h-14 flex-col items-center justify-center rounded-xl border px-1.5 py-2 text-center transition-colors ${
+                      selected
+                        ? 'border-teal-800 bg-teal-700 text-white shadow-2xs'
+                        : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-1 text-xs font-bold">
+                      <Icon className="h-3.5 w-3.5" />
+                      {opt.label}
+                    </span>
+                    <span
+                      className={`mt-0.5 text-[10px] leading-tight tabular-nums ${
+                        selected ? 'text-teal-100' : 'text-[#5c6b66]'
+                      }`}
+                    >
+                      {opt.desc}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {notifyMode === 'custom' && (
+              <div className="rounded-xl border border-teal-900/10 bg-[#f7f6f2] p-3.5">
+                <div className="text-center text-2xl font-bold tracking-wider tabular-nums text-teal-950">
+                  {customNotifyTime}
+                </div>
+                <div className="mt-2.5 grid grid-cols-4 gap-1.5">
+                  {[
+                    { label: '-1時間', delta: -60 },
+                    { label: '-15分', delta: -15 },
+                    { label: '+15分', delta: 15 },
+                    { label: '+1時間', delta: 60 },
+                  ].map((btn) => (
+                    <button
+                      key={btn.label}
+                      type="button"
+                      onClick={() =>
+                        setCustomNotifyTime((prev) => stepTimeString(prev, btn.delta))
+                      }
+                      className="min-h-10 rounded-xl border border-teal-900/15 bg-white text-xs font-bold text-teal-900 shadow-2xs active:bg-teal-50"
+                    >
+                      {btn.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="mt-2 grid grid-cols-4 gap-1.5">
+                  {CUSTOM_TIME_PRESETS.map((preset) => {
+                    const selected = customNotifyTime === preset;
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setCustomNotifyTime(preset)}
+                        aria-pressed={selected}
+                        className={`min-h-9 rounded-xl border text-xs font-semibold tabular-nums ${
+                          selected
+                            ? 'border-teal-800 bg-teal-700 text-white'
+                            : 'border-teal-950/10 bg-white/80 text-[#5c6b66] active:bg-teal-50'
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Delete All (Edit mode only, with confirmation step) */}

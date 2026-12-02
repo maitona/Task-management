@@ -248,7 +248,7 @@ export async function syncNotificationsToWorker(
 
     return {
       ok: true,
-      dayCount: Object.keys(payload.days).length,
+      dayCount: Object.keys(payload.slots).length,
       syncedAt,
     };
   } catch {

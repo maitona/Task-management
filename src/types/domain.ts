@@ -44,6 +44,10 @@ export interface Task {
   doneDates: DateString[];
   shiftMode: ShiftMode;
   missedMode: MissedMode;
+  /** Per-task notification toggle (defaults to true when omitted) */
+  notifyEnabled?: boolean;
+  /** Optional per-task notification time (HH:MM in 15-min increments); null/undefined uses global Settings.notifyTime */
+  notifyTime?: string | null;
 }
 
 export interface Genre {

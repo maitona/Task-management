@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  Bell,
+  BellOff,
   CalendarArrowUp,
   CalendarOff,
   Check,
@@ -21,6 +23,7 @@ import {
   formatTaskScheduleLabel,
   getScheduledDates,
   isSingleTask,
+  isTaskNotificationEnabled,
   moveOccurrenceAndShift,
   moveOccurrenceOnce,
   parseDate,
@@ -238,6 +241,17 @@ export function OccurrenceBottomSheet({
                       {genre.name}
                     </span>
                   )}
+                  {!isTaskNotificationEnabled(task) ? (
+                    <span className="inline-flex items-center gap-0.5 rounded-full bg-[#f7f6f2] px-2 py-0.5 text-[10px] font-semibold text-[#788782]">
+                      <BellOff className="h-3 w-3" />
+                      通知OFF
+                    </span>
+                  ) : task.notifyTime ? (
+                    <span className="inline-flex items-center gap-0.5 rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-bold tabular-nums text-teal-800">
+                      <Bell className="h-3 w-3" />
+                      {task.notifyTime}
+                    </span>
+                  ) : null}
                 </div>
               </div>
             </div>

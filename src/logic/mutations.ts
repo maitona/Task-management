@@ -20,6 +20,8 @@ export interface CreateTaskInput {
   startDate: DateString;
   shiftMode: ShiftMode;
   missedMode: MissedMode;
+  notifyEnabled?: boolean;
+  notifyTime?: string | null;
 }
 
 export function createTask(input: CreateTaskInput): Task {
@@ -50,6 +52,8 @@ export function createTask(input: CreateTaskInput): Task {
     doneDates: [],
     shiftMode: input.shiftMode,
     missedMode: input.missedMode,
+    notifyEnabled: input.notifyEnabled ?? true,
+    notifyTime: input.notifyTime ?? null,
   };
 }
 
@@ -59,6 +63,8 @@ export interface CreateSingleTaskInput {
   genreId: string;
   date: DateString;
   missedMode: MissedMode;
+  notifyEnabled?: boolean;
+  notifyTime?: string | null;
 }
 
 /** Creates a one-time (non-recurring) scheduled event on a specific date. */
@@ -87,6 +93,8 @@ export function createSingleTask(input: CreateSingleTaskInput): Task {
     doneDates: [],
     shiftMode: 'once',
     missedMode: input.missedMode,
+    notifyEnabled: input.notifyEnabled ?? true,
+    notifyTime: input.notifyTime ?? null,
   };
 }
 

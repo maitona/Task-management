@@ -369,4 +369,92 @@ describe('Cloudflare Worker Web Push (worker/index.mjs)', () => {
     expect(rNoTask).toMatchObject({ sent: false, reason: 'no_tasks_today' });
     expect(pushFetch).toHaveBeenCalledTimes(1);
   });
+
+  it('dispatches multiple time slots in the same day with per-slot deduplication', async () => {
+    const kv = createMockKv();
+    const vapidJwk = await generateTestVapidJwk();
+    const env = { MEGURI_KV: kv, AUTH_TOKEN: 'super-secret', VAPID_JWK: vapidJwk };
+
+    const { subscription } = await generateTestSubscription();
+    await worker.fetch(
+      new Request('https://worker.example/subscribe', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer super-secret',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(subscription),
+      }),
+      env,
+    );
+
+    const syncRes = await worker.fetch(
+      new Request('https://worker.example/sync', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer super-secret',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          enabled: true,
+          notifyTime: '07:30',
+          timezone: 'Asia/Tokyo',
+          days: {
+            '2026-12-02': '今日は『洗濯機を回す』の日です',
+          },
+          slots: {
+            '2026-12-02': {
+              '07:30': '今日は『洗濯機を回す』の日です',
+              '21:00': '今日は『筋トレ』の日です',
+            },
+          },
+          updatedAt: '2026-12-02T00:00:00.000Z',
+        }),
+      }),
+      env,
+    );
+    expect(syncRes.status).toBe(200);
+
+    const pushFetch = vi.fn(async () => new Response('', { status: 201 }));
+
+    // 07:30 JST (22:30 UTC previous day) -> sends morning slot
+    const rMorning = await handleScheduled(env, new Date('2026-12-01T22:32:00Z'), pushFetch);
+    expect(rMorning).toMatchObject({
+      sent: true,
+      currentSlot: '07:30',
+      message: '今日は『洗濯機を回す』の日です',
+    });
+    expect(pushFetch).toHaveBeenCalledTimes(1);
+
+    // Same 07:30 slot again -> deduplicated
+    const rMorningDup = await handleScheduled(
+      env,
+      new Date('2026-12-01T22:35:00Z'),
+      pushFetch,
+    );
+    expect(rMorningDup).toMatchObject({ sent: false, reason: 'already_sent' });
+    expect(pushFetch).toHaveBeenCalledTimes(1);
+
+    // Unscheduled slot (12:00 JST = 03:00 UTC) -> time_mismatch
+    const rNoon = await handleScheduled(env, new Date('2026-12-02T03:00:00Z'), pushFetch);
+    expect(rNoon).toMatchObject({ sent: false, reason: 'time_mismatch' });
+
+    // 21:00 JST (12:00 UTC) -> sends night slot on the same day!
+    const rNight = await handleScheduled(env, new Date('2026-12-02T12:01:00Z'), pushFetch);
+    expect(rNight).toMatchObject({
+      sent: true,
+      currentSlot: '21:00',
+      message: '今日は『筋トレ』の日です',
+    });
+    expect(pushFetch).toHaveBeenCalledTimes(2);
+
+    // Duplicate 21:00 slot -> deduplicated
+    const rNightDup = await handleScheduled(
+      env,
+      new Date('2026-12-02T12:05:00Z'),
+      pushFetch,
+    );
+    expect(rNightDup).toMatchObject({ sent: false, reason: 'already_sent' });
+    expect(pushFetch).toHaveBeenCalledTimes(2);
+  });
 });

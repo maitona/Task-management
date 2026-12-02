@@ -19,12 +19,14 @@ interface PushMessagePayload {
   title?: string;
   body?: string;
   url?: string;
+  tag?: string;
 }
 
 self.addEventListener('push', (event) => {
   let title = 'めぐり';
   let body = '今日のタスクを確認しましょう';
   let url = '/Task-management/';
+  let tag = 'meguri-daily-summary';
 
   if (event.data) {
     try {
@@ -32,6 +34,7 @@ self.addEventListener('push', (event) => {
       if (parsed.title) title = parsed.title;
       if (parsed.body) body = parsed.body;
       if (parsed.url) url = parsed.url;
+      if (parsed.tag) tag = parsed.tag;
     } catch {
       const text = event.data.text();
       if (text) body = text;
@@ -43,7 +46,7 @@ self.addEventListener('push', (event) => {
       body,
       icon: './pwa-192x192.png',
       badge: './pwa-192x192.png',
-      tag: 'meguri-daily-summary',
+      tag,
       data: { url },
     }),
   );

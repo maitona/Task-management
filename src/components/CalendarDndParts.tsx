@@ -1,7 +1,11 @@
 import type { ReactNode } from 'react';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
-import { AlertCircle, Check, GripVertical } from 'lucide-react';
-import { formatTaskScheduleLabel, type DayOccurrenceItem } from '../logic';
+import { AlertCircle, Bell, BellOff, Check, GripVertical } from 'lucide-react';
+import {
+  formatTaskScheduleLabel,
+  isTaskNotificationEnabled,
+  type DayOccurrenceItem,
+} from '../logic';
 import type { DateString, Genre } from '../types/domain';
 
 export interface CalendarDragData {
@@ -254,6 +258,19 @@ export function DraggableDetailRow({
                   予定外完了
                 </span>
               )}
+              {!isTaskNotificationEnabled(task) ? (
+                <span
+                  className="inline-flex items-center gap-0.5 rounded-full bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#788782]"
+                  title="通知OFF"
+                >
+                  <BellOff className="h-3 w-3" />
+                </span>
+              ) : task.notifyTime ? (
+                <span className="inline-flex items-center gap-0.5 rounded-full bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-teal-800">
+                  <Bell className="h-3 w-3" />
+                  {task.notifyTime}
+                </span>
+              ) : null}
             </div>
           </div>
         </div>

@@ -302,6 +302,7 @@ export function DraggableDetailRow({
           ref={setNodeRef}
           {...listeners}
           {...attributes}
+          data-no-tab-swipe="true"
           aria-label={`「${task.name}」を別の日にドラッグ移動`}
           className="flex h-12 w-10 shrink-0 cursor-grab touch-none select-none items-center justify-center rounded-xl text-[#8c9b96] active:cursor-grabbing active:bg-accent-100 active:text-accent-800 dark:text-[#6f8580] dark:active:bg-accent-900/50 dark:active:text-accent-200"
         >

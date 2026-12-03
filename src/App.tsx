@@ -1,11 +1,27 @@
-import { useEffect, useMemo, useState } from 'react';
-import { CalendarDays, CheckCircle2, Plus, Settings } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CalendarDays,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+  Settings,
+} from 'lucide-react';
 import { CalendarScreen } from './components/CalendarScreen';
 import { OccurrenceBottomSheet } from './components/OccurrenceBottomSheet';
 import { SettingsScreen } from './components/SettingsScreen';
 import { TaskEditorSheet } from './components/TaskEditorSheet';
 import { TodayScreen } from './components/TodayScreen';
 import type { DayOccurrenceItem } from './logic';
+import {
+  TAB_SWIPE_BLOCKED_SELECTOR,
+  computeTabDragVisualOffset,
+  decideTabSwipeDelta,
+  detectTabSwipeAxis,
+  stepTab,
+  type TabKey,
+  type TabSwipeAxis,
+} from './logic/tabSwipe';
 import { useAppData } from './store/AppDataContext';
 import type { DateString, Task, TaskKind } from './types/domain';
 import { formatJapaneseDate } from './utils/pwa';
@@ -17,16 +33,23 @@ import {
   resolveAccentColor,
 } from './utils/theme';
 
-type TabKey = 'today' | 'calendar' | 'settings';
-
 const TABS: { key: TabKey; label: string; icon: typeof CheckCircle2 }[] = [
   { key: 'today', label: '今日', icon: CheckCircle2 },
   { key: 'calendar', label: 'カレンダー', icon: CalendarDays },
   { key: 'settings', label: '設定', icon: Settings },
 ];
 
+const TAB_LABEL_MAP: Record<TabKey, string> = {
+  today: '今日',
+  calendar: 'カレンダー',
+  settings: '設定',
+};
+
 export function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('today');
+  const [tabEnterDir, setTabEnterDir] = useState<'from-right' | 'from-left' | null>(null);
+  const [tabSwipeOffsetPx, setTabSwipeOffsetPx] = useState(0);
+  const [tabSwipeSnapping, setTabSwipeSnapping] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [editorCreateOptions, setEditorCreateOptions] = useState<{
@@ -38,6 +61,26 @@ export function App() {
   const [selectedOccurrence, setSelectedOccurrence] =
     useState<DayOccurrenceItem | null>(null);
   const [calendarFeedback, setCalendarFeedback] = useState<string | null>(null);
+
+  const mainRef = useRef<HTMLElement | null>(null);
+  const snapTimerRef = useRef<number | null>(null);
+  const modalOpenRef = useRef(false);
+  modalOpenRef.current = editorOpen || selectedOccurrence !== null;
+  const tabGestureRef = useRef<{
+    active: boolean;
+    startX: number;
+    startY: number;
+    startTime: number;
+    lastDx: number;
+    axis: TabSwipeAxis;
+  }>({
+    active: false,
+    startX: 0,
+    startY: 0,
+    startTime: 0,
+    lastDx: 0,
+    axis: 'undecided',
+  });
 
   const { ready, error, tasks, genres, settings, saveTask, removeTask } = useAppData();
   const todayLabel = formatJapaneseDate(new Date());
@@ -76,6 +119,148 @@ export function App() {
     mq.addEventListener('change', handleChange);
     return () => mq.removeEventListener('change', handleChange);
   }, [themeMode]);
+
+  // Horizontal touch swipe to switch between 今日 / カレンダー / 設定 (with wrap-around)
+  useEffect(() => {
+    const main = mainRef.current;
+    if (!main) return;
+
+    const resetGesture = () => {
+      tabGestureRef.current.active = false;
+      tabGestureRef.current.axis = 'undecided';
+      tabGestureRef.current.lastDx = 0;
+    };
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (
+        modalOpenRef.current ||
+        e.touches.length !== 1 ||
+        document.querySelector('[role="dialog"]') !== null
+      ) {
+        resetGesture();
+        return;
+      }
+
+      const target = e.target instanceof Element ? e.target : null;
+      if (target && target.closest(TAB_SWIPE_BLOCKED_SELECTOR)) {
+        resetGesture();
+        return;
+      }
+
+      const touch = e.touches[0];
+      tabGestureRef.current = {
+        active: true,
+        startX: touch.clientX,
+        startY: touch.clientY,
+        startTime: Date.now(),
+        lastDx: 0,
+        axis: 'undecided',
+      };
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      const gesture = tabGestureRef.current;
+      if (!gesture.active) return;
+
+      if (modalOpenRef.current || e.touches.length !== 1) {
+        if (gesture.axis === 'horizontal') {
+          setTabSwipeSnapping(true);
+          setTabSwipeOffsetPx(0);
+        }
+        resetGesture();
+        return;
+      }
+
+      const touch = e.touches[0];
+      const dx = touch.clientX - gesture.startX;
+      const dy = touch.clientY - gesture.startY;
+
+      if (gesture.axis === 'undecided') {
+        const detected = detectTabSwipeAxis(dx, dy);
+        if (detected === 'undecided') {
+          return;
+        }
+        gesture.axis = detected;
+        if (detected === 'vertical') {
+          gesture.active = false;
+          return;
+        }
+      }
+
+      if (gesture.axis === 'horizontal') {
+        if (e.cancelable) {
+          e.preventDefault();
+        }
+        gesture.lastDx = dx;
+        setTabSwipeSnapping(false);
+        setTabSwipeOffsetPx(computeTabDragVisualOffset(dx));
+      }
+    };
+
+    const finishGesture = (cancelled: boolean) => {
+      const gesture = tabGestureRef.current;
+      if (!gesture.active) return;
+
+      const wasHorizontal = gesture.axis === 'horizontal';
+      const finalDx = gesture.lastDx;
+      const durationMs = Date.now() - gesture.startTime;
+      resetGesture();
+
+      if (!wasHorizontal) return;
+
+      const delta = cancelled
+        ? 0
+        : decideTabSwipeDelta(finalDx, durationMs, main.clientWidth || window.innerWidth);
+
+      if (delta !== 0) {
+        if (snapTimerRef.current !== null) {
+          window.clearTimeout(snapTimerRef.current);
+          snapTimerRef.current = null;
+        }
+        setTabSwipeSnapping(false);
+        setTabSwipeOffsetPx(0);
+        setTabEnterDir(delta === 1 ? 'from-right' : 'from-left');
+        setActiveTab((prev) => stepTab(prev, delta));
+        window.scrollTo({ top: 0 });
+      } else {
+        setTabSwipeSnapping(true);
+        setTabSwipeOffsetPx(0);
+        if (snapTimerRef.current !== null) {
+          window.clearTimeout(snapTimerRef.current);
+        }
+        snapTimerRef.current = window.setTimeout(() => {
+          snapTimerRef.current = null;
+          setTabSwipeSnapping(false);
+        }, 210);
+      }
+    };
+
+    const handleTouchEnd = () => finishGesture(false);
+    const handleTouchCancel = () => finishGesture(true);
+
+    main.addEventListener('touchstart', handleTouchStart, { passive: true });
+    main.addEventListener('touchmove', handleTouchMove, { passive: false });
+    main.addEventListener('touchend', handleTouchEnd, { passive: true });
+    main.addEventListener('touchcancel', handleTouchCancel, { passive: true });
+
+    return () => {
+      if (snapTimerRef.current !== null) {
+        window.clearTimeout(snapTimerRef.current);
+        snapTimerRef.current = null;
+      }
+      main.removeEventListener('touchstart', handleTouchStart);
+      main.removeEventListener('touchmove', handleTouchMove);
+      main.removeEventListener('touchend', handleTouchEnd);
+      main.removeEventListener('touchcancel', handleTouchCancel);
+    };
+  }, []);
+
+  const swipePreviewTab: { side: 'left' | 'right'; label: string } | null =
+    tabSwipeOffsetPx <= -16
+      ? { side: 'right', label: TAB_LABEL_MAP[stepTab(activeTab, 1)] }
+      : tabSwipeOffsetPx >= 16
+        ? { side: 'left', label: TAB_LABEL_MAP[stepTab(activeTab, -1)] }
+        : null;
 
   const genreMap = useMemo(
     () => new Map(genres.map((g) => [g.id, g])),
@@ -128,55 +313,107 @@ export function App() {
         </div>
       </header>
 
-      <main className="flex-1 space-y-4 px-4 pt-4 pb-32">
-        {error && (
-          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/35 dark:bg-red-950/45 dark:text-red-300">
-            {error}
-          </div>
-        )}
+      <main
+        ref={mainRef}
+        className="flex-1 overflow-x-hidden px-4 pt-4 pb-32"
+      >
+        <div
+          className={`space-y-4 ${
+            tabSwipeOffsetPx !== 0 || tabSwipeSnapping ? 'will-change-transform' : ''
+          }`}
+          onTransitionEnd={() => {
+            if (tabSwipeSnapping && tabSwipeOffsetPx === 0) {
+              setTabSwipeSnapping(false);
+            }
+          }}
+          style={
+            tabSwipeOffsetPx !== 0 || tabSwipeSnapping
+              ? {
+                  transform: `translate3d(${tabSwipeOffsetPx}px, 0, 0)`,
+                  transition: tabSwipeSnapping
+                    ? 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)'
+                    : 'none',
+                }
+              : undefined
+          }
+        >
+          {error && (
+            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/35 dark:bg-red-950/45 dark:text-red-300">
+              {error}
+            </div>
+          )}
 
-        {activeTab === 'today' && (
-          <TodayScreen
-            ready={ready}
-            tasks={tasks}
-            genres={genres}
-            onSaveTask={saveTask}
-            onEditTask={openEditSheet}
-            onOpenCreate={openCreateSheet}
-          />
-        )}
+          <div
+            key={activeTab}
+            onAnimationEnd={() => setTabEnterDir(null)}
+            className={
+              tabEnterDir === 'from-right'
+                ? 'animate-tab-from-right'
+                : tabEnterDir === 'from-left'
+                  ? 'animate-tab-from-left'
+                  : undefined
+            }
+          >
+            {activeTab === 'today' && (
+              <TodayScreen
+                ready={ready}
+                tasks={tasks}
+                genres={genres}
+                onSaveTask={saveTask}
+                onEditTask={openEditSheet}
+                onOpenCreate={openCreateSheet}
+              />
+            )}
 
-        {activeTab === 'calendar' && (
-          <div className="space-y-3">
-            {calendarFeedback && (
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-accent-700/15 bg-accent-50 px-3.5 py-2.5 text-xs font-semibold text-accent-900 dark:border-accent-400/20 dark:bg-accent-950/60 dark:text-accent-200">
-                <span>{calendarFeedback}</span>
-                <button
-                  type="button"
-                  onClick={() => setCalendarFeedback(null)}
-                  className="shrink-0 text-[11px] font-bold text-accent-700 dark:text-accent-300"
-                >
-                  閉じる
-                </button>
+            {activeTab === 'calendar' && (
+              <div className="space-y-3">
+                {calendarFeedback && (
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-accent-700/15 bg-accent-50 px-3.5 py-2.5 text-xs font-semibold text-accent-900 dark:border-accent-400/20 dark:bg-accent-950/60 dark:text-accent-200">
+                    <span>{calendarFeedback}</span>
+                    <button
+                      type="button"
+                      onClick={() => setCalendarFeedback(null)}
+                      className="shrink-0 text-[11px] font-bold text-accent-700 dark:text-accent-300"
+                    >
+                      閉じる
+                    </button>
+                  </div>
+                )}
+                <CalendarScreen
+                  tasks={tasks}
+                  genres={genres}
+                  selectedDate={calendarSelectedDate}
+                  onSelectedDateChange={setCalendarSelectedDate}
+                  onAddSingleForDate={(date) =>
+                    openCreateSheet({ initialDate: date, initialKind: 'single' })
+                  }
+                  onSelectOccurrence={(item) => setSelectedOccurrence(item)}
+                  onSaveTask={saveTask}
+                  onFeedback={setCalendarFeedback}
+                />
               </div>
             )}
-            <CalendarScreen
-              tasks={tasks}
-              genres={genres}
-              selectedDate={calendarSelectedDate}
-              onSelectedDateChange={setCalendarSelectedDate}
-              onAddSingleForDate={(date) =>
-                openCreateSheet({ initialDate: date, initialKind: 'single' })
-              }
-              onSelectOccurrence={(item) => setSelectedOccurrence(item)}
-              onSaveTask={saveTask}
-              onFeedback={setCalendarFeedback}
-            />
-          </div>
-        )}
 
-        {activeTab === 'settings' && <SettingsScreen />}
+            {activeTab === 'settings' && <SettingsScreen />}
+          </div>
+        </div>
       </main>
+
+      {/* Edge Preview Pill while swiping between tabs */}
+      {swipePreviewTab && (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none fixed top-1/2 z-30 -translate-y-1/2 ${
+            swipePreviewTab.side === 'left' ? 'left-3' : 'right-3'
+          }`}
+        >
+          <div className="inline-flex items-center gap-1 rounded-full bg-accent-solid px-3 py-1.5 text-xs font-bold text-accent-fg shadow-md">
+            {swipePreviewTab.side === 'left' && <ChevronLeft className="h-3.5 w-3.5" />}
+            <span>{swipePreviewTab.label}</span>
+            {swipePreviewTab.side === 'right' && <ChevronRight className="h-3.5 w-3.5" />}
+          </div>
+        </div>
+      )}
 
       {/* Thumb-friendly Floating "+" Button */}
       {activeTab !== 'settings' && (
@@ -209,7 +446,10 @@ export function App() {
               <button
                 key={key}
                 type="button"
-                onClick={() => setActiveTab(key)}
+                onClick={() => {
+                  setTabEnterDir(null);
+                  setActiveTab(key);
+                }}
                 aria-current={isActive ? 'page' : undefined}
                 className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-xs font-semibold transition-colors ${
                   isActive

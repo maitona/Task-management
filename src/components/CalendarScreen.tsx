@@ -681,7 +681,10 @@ export function CalendarScreen({
       onDragEnd={(e) => void handleDragEnd(e)}
       onDragCancel={() => setActiveDragItem(null)}
     >
-      <div className="space-y-3.5">
+      <div
+        className="space-y-3.5"
+        data-no-tab-swipe={activeDragItem ? 'true' : undefined}
+      >
         {/* 1. Top Genre Toggle Buttons */}
         <section className="rounded-2xl border border-teal-900/10 bg-white p-3.5 shadow-xs dark:border-teal-100/10 dark:bg-[#162120]">
           <div className="mb-2 flex items-center justify-between px-0.5">
@@ -802,6 +805,7 @@ export function CalendarScreen({
           {/* 3-Month Horizontal Swipe Carousel (Prev / Current / Next) */}
           <div
             ref={carouselViewportRef}
+            data-no-tab-swipe="true"
             className="overflow-hidden overscroll-x-contain touch-pan-y"
           >
             <div

@@ -63,7 +63,9 @@ export function App() {
   const [calendarFeedback, setCalendarFeedback] = useState<string | null>(null);
 
   const mainRef = useRef<HTMLElement | null>(null);
+  const navRef = useRef<HTMLElement | null>(null);
   const snapTimerRef = useRef<number | null>(null);
+  const suppressTabClickUntilRef = useRef(0);
   const modalOpenRef = useRef(false);
   modalOpenRef.current = editorOpen || selectedOccurrence !== null;
   const tabGestureRef = useRef<{
@@ -121,9 +123,12 @@ export function App() {
   }, [themeMode]);
 
   // Horizontal touch swipe to switch between 今日 / カレンダー / 設定 (with wrap-around)
+  // Active on both main content area and bottom navigation bar
   useEffect(() => {
-    const main = mainRef.current;
-    if (!main) return;
+    const targets = [mainRef.current, navRef.current].filter(
+      (el): el is HTMLElement => el !== null,
+    );
+    if (targets.length === 0) return;
 
     const resetGesture = () => {
       tabGestureRef.current.active = false;
@@ -208,9 +213,13 @@ export function App() {
 
       if (!wasHorizontal) return;
 
+      // Prevent stray button click immediately after swiping on the bottom nav bar
+      suppressTabClickUntilRef.current = Date.now() + 300;
+
+      const viewportWidth = mainRef.current?.clientWidth || window.innerWidth;
       const delta = cancelled
         ? 0
-        : decideTabSwipeDelta(finalDx, durationMs, main.clientWidth || window.innerWidth);
+        : decideTabSwipeDelta(finalDx, durationMs, viewportWidth);
 
       if (delta !== 0) {
         if (snapTimerRef.current !== null) {
@@ -238,20 +247,24 @@ export function App() {
     const handleTouchEnd = () => finishGesture(false);
     const handleTouchCancel = () => finishGesture(true);
 
-    main.addEventListener('touchstart', handleTouchStart, { passive: true });
-    main.addEventListener('touchmove', handleTouchMove, { passive: false });
-    main.addEventListener('touchend', handleTouchEnd, { passive: true });
-    main.addEventListener('touchcancel', handleTouchCancel, { passive: true });
+    for (const el of targets) {
+      el.addEventListener('touchstart', handleTouchStart, { passive: true });
+      el.addEventListener('touchmove', handleTouchMove, { passive: false });
+      el.addEventListener('touchend', handleTouchEnd, { passive: true });
+      el.addEventListener('touchcancel', handleTouchCancel, { passive: true });
+    }
 
     return () => {
       if (snapTimerRef.current !== null) {
         window.clearTimeout(snapTimerRef.current);
         snapTimerRef.current = null;
       }
-      main.removeEventListener('touchstart', handleTouchStart);
-      main.removeEventListener('touchmove', handleTouchMove);
-      main.removeEventListener('touchend', handleTouchEnd);
-      main.removeEventListener('touchcancel', handleTouchCancel);
+      for (const el of targets) {
+        el.removeEventListener('touchstart', handleTouchStart);
+        el.removeEventListener('touchmove', handleTouchMove);
+        el.removeEventListener('touchend', handleTouchEnd);
+        el.removeEventListener('touchcancel', handleTouchCancel);
+      }
     };
   }, []);
 
@@ -436,8 +449,9 @@ export function App() {
       )}
 
       <nav
+        ref={navRef}
         aria-label="メインナビゲーション"
-        className="safe-bottom fixed inset-x-0 bottom-0 z-20 border-t border-teal-950/10 bg-white/95 backdrop-blur dark:border-teal-100/10 dark:bg-[#162120]/95"
+        className="safe-bottom fixed inset-x-0 bottom-0 z-20 select-none touch-pan-y border-t border-teal-950/10 bg-white/95 backdrop-blur dark:border-teal-100/10 dark:bg-[#162120]/95"
       >
         <div className="mx-auto grid max-w-md grid-cols-3 px-2 pt-2">
           {TABS.map(({ key, label, icon: Icon }) => {
@@ -447,6 +461,9 @@ export function App() {
                 key={key}
                 type="button"
                 onClick={() => {
+                  if (Date.now() < suppressTabClickUntilRef.current) {
+                    return;
+                  }
                   setTabEnterDir(null);
                   setActiveTab(key);
                 }}

@@ -29,5 +29,6 @@ export const DEFAULT_SETTINGS: Settings = {
   workerToken: '',
   ntfyTopic: '',
   theme: 'system',
+  accentColor: 'teal',
   appIcon: 'classic',
 };

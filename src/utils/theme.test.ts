@@ -7,7 +7,12 @@ import {
 } from '../db/backup';
 import { DEFAULT_SETTINGS } from '../db/defaults';
 import { APP_ICON_OPTIONS, getAppIconOption, resolveAppIconId } from './appIcon';
-import { getAppVersionInfo, resolveEffectiveTheme } from './theme';
+import {
+  ACCENT_COLOR_OPTIONS,
+  getAppVersionInfo,
+  resolveAccentColor,
+  resolveEffectiveTheme,
+} from './theme';
 
 describe('theme & app version utilities', () => {
   it('resolves effective theme from user preference and system dark mode', () => {
@@ -86,6 +91,60 @@ describe('theme & app version utilities', () => {
     expect(parsedWave.ok).toBe(true);
     if (parsedWave.ok) {
       expect(parsedWave.backup.data.settings.appIcon).toBe('wave');
+    }
+  });
+
+  it('resolves all 9 accent colors and validates them in JSON backup', () => {
+    expect(ACCENT_COLOR_OPTIONS.map((o) => o.id)).toEqual([
+      'teal',
+      'lightgreen',
+      'sky',
+      'blue',
+      'purple',
+      'pink',
+      'orange',
+      'yellow',
+      'slate',
+    ]);
+    expect(resolveAccentColor(undefined)).toBe('teal');
+    expect(resolveAccentColor('unknown')).toBe('teal');
+    expect(resolveAccentColor('sky')).toBe('sky');
+    expect(resolveAccentColor('yellow')).toBe('yellow');
+    expect(resolveAccentColor('lightgreen')).toBe('lightgreen');
+
+    const rawSky = serializeBackup({
+      app: BACKUP_APP_ID,
+      version: BACKUP_VERSION,
+      exportedAt: '2026-12-03T00:00:00.000Z',
+      data: {
+        genres: [],
+        tasks: [],
+        settings: { ...DEFAULT_SETTINGS, accentColor: 'sky' },
+      },
+    });
+    const parsedSky = parseAndValidateBackup(rawSky);
+    expect(parsedSky.ok).toBe(true);
+    if (parsedSky.ok) {
+      expect(parsedSky.backup.data.settings.accentColor).toBe('sky');
+    }
+
+    // Legacy backup without accentColor defaults to teal
+    const legacySettings = { ...DEFAULT_SETTINGS };
+    delete legacySettings.accentColor;
+    const rawLegacy = serializeBackup({
+      app: BACKUP_APP_ID,
+      version: BACKUP_VERSION,
+      exportedAt: '2026-12-03T00:00:00.000Z',
+      data: {
+        genres: [],
+        tasks: [],
+        settings: legacySettings,
+      },
+    });
+    const parsedLegacy = parseAndValidateBackup(rawLegacy);
+    expect(parsedLegacy.ok).toBe(true);
+    if (parsedLegacy.ok) {
+      expect(parsedLegacy.backup.data.settings.accentColor).toBe('teal');
     }
   });
 });

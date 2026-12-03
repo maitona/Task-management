@@ -30,6 +30,20 @@
             var meta = document.querySelector('meta[name="theme-color"]');
             if (meta) meta.setAttribute('content', '#0f1716');
           }
+          var accent = localStorage.getItem('meguri-accent');
+          if (
+            accent === 'teal' ||
+            accent === 'lightgreen' ||
+            accent === 'sky' ||
+            accent === 'blue' ||
+            accent === 'purple' ||
+            accent === 'pink' ||
+            accent === 'orange' ||
+            accent === 'yellow' ||
+            accent === 'slate'
+          ) {
+            document.documentElement.dataset.accent = accent;
+          }
           var icon = localStorage.getItem('meguri-icon');
           if (icon === 'leaf' || icon === 'wave') {
             var fav = document.querySelector('link[rel="icon"]');

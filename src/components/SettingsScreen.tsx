@@ -30,7 +30,12 @@ import {
 import { useAppData } from '../store/AppDataContext';
 import type { Genre, MissedMode, ShiftMode, ThemeMode } from '../types/domain';
 import { APP_ICON_OPTIONS, resolveAppIconId } from '../utils/appIcon';
-import { checkForAppUpdate, getAppVersionInfo } from '../utils/theme';
+import {
+  ACCENT_COLOR_OPTIONS,
+  checkForAppUpdate,
+  getAppVersionInfo,
+  resolveAccentColor,
+} from '../utils/theme';
 import { createId, stepTimeString } from '../utils/time';
 
 const TIME_PRESETS = ['07:00', '07:30', '08:00', '21:00'] as const;
@@ -77,6 +82,7 @@ export function SettingsScreen() {
 
   const versionInfo = useMemo(() => getAppVersionInfo(), []);
   const currentTheme: ThemeMode = settings.theme ?? 'system';
+  const currentAccentColor = resolveAccentColor(settings.accentColor);
   const currentAppIcon = resolveAppIconId(settings.appIcon);
 
   // App update check state
@@ -342,12 +348,12 @@ export function SettingsScreen() {
 
   return (
     <div className="space-y-4">
-      {/* 0. Appearance: Theme & App Icon */}
+      {/* 0. Appearance: Theme, Accent Color & App Icon */}
       <section className="rounded-2xl border border-teal-900/10 bg-white p-5 shadow-xs dark:border-teal-100/10 dark:bg-[#162120]">
         <div className="flex items-center gap-2">
-          <Moon className="h-4 w-4 text-teal-700 dark:text-teal-400" />
+          <Moon className="h-4 w-4 text-accent-700 dark:text-accent-400" />
           <h2 className="text-base font-bold text-teal-950 dark:text-[#e8f0ee]">
-            外観（テーマ・アイコン）
+            外観（テーマ・カラー・アイコン）
           </h2>
         </div>
 
@@ -363,8 +369,8 @@ export function SettingsScreen() {
                 aria-pressed={selected}
                 className={`flex min-h-13 flex-col items-center justify-center gap-1 rounded-xl border px-2 py-2 text-xs font-bold transition-colors ${
                   selected
-                    ? 'border-teal-800 bg-teal-700 text-white shadow-2xs dark:border-teal-500 dark:bg-teal-600'
-                    : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
+                    ? 'border-accent-solid-border bg-accent-solid text-accent-fg shadow-2xs'
+                    : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-accent-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
                 }`}
               >
                 <Icon className="h-4 w-4" />
@@ -372,6 +378,48 @@ export function SettingsScreen() {
               </button>
             );
           })}
+        </div>
+
+        {/* Accent / Core Color Selector (9 Colors in 3x3 Grid) */}
+        <div className="mt-4 space-y-2 border-t border-teal-950/10 pt-4 dark:border-teal-100/10">
+          <div className="text-xs font-bold text-[#5c6b66] dark:text-[#94a8a3]">
+            テーマカラー
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            {ACCENT_COLOR_OPTIONS.map((opt) => {
+              const selected = currentAccentColor === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() =>
+                    void updateSettings({ ...settings, accentColor: opt.id })
+                  }
+                  aria-pressed={selected}
+                  className={`flex min-h-11 items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors ${
+                    selected
+                      ? 'border-accent-700 bg-accent-50/90 text-teal-950 ring-2 ring-accent-700/25 dark:border-accent-400 dark:bg-accent-950/60 dark:text-[#e8f0ee] dark:ring-accent-400/25'
+                      : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-accent-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
+                  }`}
+                >
+                  <span
+                    className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full shadow-2xs"
+                    style={{ backgroundColor: opt.swatch }}
+                  >
+                    {selected && (
+                      <Check
+                        className={`h-3 w-3 ${opt.checkDark ? 'text-[#1c1917]' : 'text-white'}`}
+                        strokeWidth={3}
+                      />
+                    )}
+                  </span>
+                  <span className="truncate text-[11px] font-bold leading-tight">
+                    {opt.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* App Icon Selector (Classic / Leaf / Wave) */}
@@ -390,12 +438,12 @@ export function SettingsScreen() {
                   aria-pressed={selected}
                   className={`relative flex flex-col items-center gap-1.5 rounded-xl border px-2 py-2.5 text-center transition-colors ${
                     selected
-                      ? 'border-teal-700 bg-teal-50/90 text-teal-950 ring-2 ring-teal-700/25 dark:border-teal-400 dark:bg-teal-950/60 dark:text-[#e8f0ee] dark:ring-teal-400/25'
-                      : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
+                      ? 'border-accent-700 bg-accent-50/90 text-teal-950 ring-2 ring-accent-700/25 dark:border-accent-400 dark:bg-accent-950/60 dark:text-[#e8f0ee] dark:ring-accent-400/25'
+                      : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-accent-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
                   }`}
                 >
                   {selected && (
-                    <span className="absolute top-1.5 right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-teal-700 text-white dark:bg-teal-500 dark:text-[#0b1312]">
+                    <span className="absolute top-1.5 right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-accent-solid text-accent-fg">
                       <Check className="h-2.5 w-2.5" strokeWidth={3} />
                     </span>
                   )}
@@ -419,7 +467,7 @@ export function SettingsScreen() {
       <section className="rounded-2xl border border-teal-900/10 bg-white p-5 shadow-xs dark:border-teal-100/10 dark:bg-[#162120]">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Bell className="h-4 w-4 text-teal-700 dark:text-teal-400" />
+            <Bell className="h-4 w-4 text-accent-700 dark:text-accent-400" />
             <h2 className="text-base font-bold text-teal-950 dark:text-[#e8f0ee]">
               まとめ通知
             </h2>
@@ -431,7 +479,7 @@ export function SettingsScreen() {
               aria-pressed={settings.notifyEnabled}
               className={`min-h-9 rounded-lg px-3 text-xs font-bold transition-colors ${
                 settings.notifyEnabled
-                  ? 'bg-teal-700 text-white shadow-2xs dark:bg-teal-600'
+                  ? 'bg-accent-solid text-accent-fg shadow-2xs'
                   : 'text-[#5c6b66] dark:text-[#94a8a3]'
               }`}
             >
@@ -473,7 +521,7 @@ export function SettingsScreen() {
                     notifyTime: stepTimeString(settings.notifyTime, btn.delta),
                   })
                 }
-                className="min-h-11 rounded-xl border border-teal-900/15 bg-white text-xs font-bold text-teal-900 shadow-2xs active:bg-teal-50 dark:border-teal-100/15 dark:bg-[#162120] dark:text-teal-200 dark:active:bg-[#243634]"
+                className="min-h-11 rounded-xl border border-teal-900/15 bg-white text-xs font-bold text-accent-900 shadow-2xs active:bg-accent-50 dark:border-teal-100/15 dark:bg-[#162120] dark:text-accent-200 dark:active:bg-[#243634]"
               >
                 {btn.label}
               </button>
@@ -490,8 +538,8 @@ export function SettingsScreen() {
                   aria-pressed={selected}
                   className={`min-h-9 rounded-xl border text-xs font-semibold tabular-nums ${
                     selected
-                      ? 'border-teal-800 bg-teal-700 text-white dark:border-teal-500 dark:bg-teal-600'
-                      : 'border-teal-950/10 bg-white/80 text-[#5c6b66] active:bg-teal-50 dark:border-teal-100/12 dark:bg-[#162120]/80 dark:text-[#94a8a3] dark:active:bg-[#243634]'
+                      ? 'border-accent-solid-border bg-accent-solid text-accent-fg'
+                      : 'border-teal-950/10 bg-white/80 text-[#5c6b66] active:bg-accent-50 dark:border-teal-100/12 dark:bg-[#162120]/80 dark:text-[#94a8a3] dark:active:bg-[#243634]'
                   }`}
                 >
                   {preset}
@@ -510,11 +558,11 @@ export function SettingsScreen() {
             <span
               className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
                 syncState.status === 'synced'
-                  ? 'bg-teal-50 text-teal-800 dark:bg-teal-900/50 dark:text-teal-200'
+                  ? 'bg-accent-50 text-accent-800 dark:bg-accent-900/50 dark:text-accent-200'
                   : syncState.status === 'error'
                     ? 'bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300'
                     : deviceSubscribed
-                      ? 'bg-teal-50 text-teal-800 dark:bg-teal-900/50 dark:text-teal-200'
+                      ? 'bg-accent-50 text-accent-800 dark:bg-accent-900/50 dark:text-accent-200'
                       : configured
                         ? 'bg-[#f7f6f2] text-[#4b5a55] dark:bg-[#1e2c2a] dark:text-[#94a8a3]'
                         : 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-200'
@@ -547,7 +595,7 @@ export function SettingsScreen() {
               value={workerUrlDraft}
               onChange={(e) => setWorkerUrlDraft(e.target.value)}
               placeholder="https://meguri-notify.your-subdomain.workers.dev"
-              className="min-h-11 w-full rounded-xl border border-teal-900/15 bg-[#f7f6f2] px-3.5 text-xs text-teal-950 placeholder:text-[#8c9b96] focus:border-teal-700 focus:bg-white focus:outline-none dark:border-teal-100/15 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:placeholder:text-[#617570] dark:focus:border-teal-400 dark:focus:bg-[#162120]"
+              className="min-h-11 w-full rounded-xl border border-teal-900/15 bg-[#f7f6f2] px-3.5 text-xs text-teal-950 placeholder:text-[#8c9b96] focus:border-accent-700 focus:bg-white focus:outline-none dark:border-teal-100/15 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:placeholder:text-[#617570] dark:focus:border-accent-400 dark:focus:bg-[#162120]"
             />
           </div>
 
@@ -565,13 +613,13 @@ export function SettingsScreen() {
                 value={workerTokenDraft}
                 onChange={(e) => setWorkerTokenDraft(e.target.value)}
                 placeholder="Worker に設定した秘密文字列"
-                className="min-h-11 min-w-0 flex-1 rounded-xl border border-teal-900/15 bg-[#f7f6f2] px-3.5 text-xs text-teal-950 placeholder:text-[#8c9b96] focus:border-teal-700 focus:bg-white focus:outline-none dark:border-teal-100/15 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:placeholder:text-[#617570] dark:focus:border-teal-400 dark:focus:bg-[#162120]"
+                className="min-h-11 min-w-0 flex-1 rounded-xl border border-teal-900/15 bg-[#f7f6f2] px-3.5 text-xs text-teal-950 placeholder:text-[#8c9b96] focus:border-accent-700 focus:bg-white focus:outline-none dark:border-teal-100/15 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:placeholder:text-[#617570] dark:focus:border-accent-400 dark:focus:bg-[#162120]"
               />
               <button
                 type="button"
                 onClick={() => setShowToken((prev) => !prev)}
                 aria-label={showToken ? 'トークンを隠す' : 'トークンを表示'}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-teal-900/15 bg-[#f7f6f2] text-[#4b5a55] active:bg-teal-50 dark:border-teal-100/15 dark:bg-[#1e2c2a] dark:text-[#94a8a3] dark:active:bg-[#243634]"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-teal-900/15 bg-[#f7f6f2] text-[#4b5a55] active:bg-accent-50 dark:border-teal-100/15 dark:bg-[#1e2c2a] dark:text-[#94a8a3] dark:active:bg-[#243634]"
               >
                 {showToken ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
@@ -584,7 +632,7 @@ export function SettingsScreen() {
               type="button"
               disabled={notifyBusy || !webPushAvailable}
               onClick={() => void handleEnableDevicePush()}
-              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-3 text-sm font-bold text-white shadow-xs active:bg-teal-800 disabled:opacity-50 dark:bg-teal-600 dark:active:bg-teal-500"
+              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-accent-solid px-3 text-sm font-bold text-accent-fg shadow-xs active:bg-accent-solid-active disabled:opacity-50"
             >
               <BellRing className="h-4 w-4" />
               {deviceSubscribed ? 'この端末の通知を再登録' : 'この端末で通知を有効化'}
@@ -595,7 +643,7 @@ export function SettingsScreen() {
                 type="button"
                 disabled={notifyBusy}
                 onClick={() => void handleSaveAndSyncNotifications()}
-                className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-teal-900/15 bg-[#f7f6f2] px-3 text-xs font-bold text-teal-950 active:bg-teal-50 disabled:opacity-50 dark:border-teal-100/15 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]"
+                className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-teal-900/15 bg-[#f7f6f2] px-3 text-xs font-bold text-teal-950 active:bg-accent-50 disabled:opacity-50 dark:border-teal-100/15 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${notifyBusy ? 'animate-spin' : ''}`} />
                 60日分を同期
@@ -604,7 +652,7 @@ export function SettingsScreen() {
                 type="button"
                 disabled={notifyBusy}
                 onClick={() => void handleSendTestNotification()}
-                className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-teal-700/30 bg-teal-50 px-3 text-xs font-bold text-teal-900 active:bg-teal-100 disabled:opacity-50 dark:border-teal-400/30 dark:bg-teal-950/60 dark:text-teal-200 dark:active:bg-teal-900/60"
+                className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-accent-700/30 bg-accent-50 px-3 text-xs font-bold text-accent-900 active:bg-accent-100 disabled:opacity-50 dark:border-accent-400/30 dark:bg-accent-950/60 dark:text-accent-200 dark:active:bg-accent-900/60"
               >
                 <Send className="h-3.5 w-3.5" />
                 テスト通知
@@ -628,7 +676,7 @@ export function SettingsScreen() {
             <p
               className={`break-words [overflow-wrap:anywhere] rounded-xl px-3.5 py-2.5 text-xs font-medium ${
                 notifyFeedback?.type === 'success'
-                  ? 'bg-teal-50 text-teal-800 dark:bg-teal-950/60 dark:text-teal-200'
+                  ? 'bg-accent-50 text-accent-800 dark:bg-accent-950/60 dark:text-accent-200'
                   : 'bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300'
               }`}
             >
@@ -645,7 +693,7 @@ export function SettingsScreen() {
       {/* 2. New Task Defaults */}
       <section className="rounded-2xl border border-teal-900/10 bg-white p-5 shadow-xs dark:border-teal-100/10 dark:bg-[#162120]">
         <div className="flex items-center gap-2">
-          <SlidersHorizontal className="h-4 w-4 text-teal-700 dark:text-teal-400" />
+          <SlidersHorizontal className="h-4 w-4 text-accent-700 dark:text-accent-400" />
           <h2 className="text-base font-bold text-teal-950 dark:text-[#e8f0ee]">
             新規タスクの初期ルール
           </h2>
@@ -669,8 +717,8 @@ export function SettingsScreen() {
                     aria-pressed={selected}
                     className={`min-h-11 rounded-xl border px-2 text-xs font-bold transition-colors ${
                       selected
-                        ? 'border-teal-800 bg-teal-700 text-white shadow-2xs dark:border-teal-500 dark:bg-teal-600'
-                        : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
+                        ? 'border-accent-solid-border bg-accent-solid text-accent-fg shadow-2xs'
+                        : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-accent-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
                     }`}
                   >
                     {opt.label}
@@ -697,8 +745,8 @@ export function SettingsScreen() {
                     aria-pressed={selected}
                     className={`min-h-11 rounded-xl border px-2 text-xs font-bold transition-colors ${
                       selected
-                        ? 'border-teal-800 bg-teal-700 text-white shadow-2xs dark:border-teal-500 dark:bg-teal-600'
-                        : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
+                        ? 'border-accent-solid-border bg-accent-solid text-accent-fg shadow-2xs'
+                        : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-accent-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
                     }`}
                   >
                     {opt.label}
@@ -713,7 +761,7 @@ export function SettingsScreen() {
       {/* 3. Genre Management */}
       <section className="rounded-2xl border border-teal-900/10 bg-white p-5 shadow-xs dark:border-teal-100/10 dark:bg-[#162120]">
         <div className="flex items-center gap-2">
-          <Palette className="h-4 w-4 text-teal-700 dark:text-teal-400" />
+          <Palette className="h-4 w-4 text-accent-700 dark:text-accent-400" />
           <h2 className="text-base font-bold text-teal-950 dark:text-[#e8f0ee]">
             ジャンル管理
           </h2>
@@ -759,7 +807,7 @@ export function SettingsScreen() {
                       value={editGenreName}
                       onChange={(e) => setEditGenreName(e.target.value)}
                       placeholder="ジャンル名"
-                      className="min-h-11 w-full rounded-xl border border-teal-900/15 bg-[#f7f6f2] px-3.5 text-sm text-teal-950 focus:border-teal-700 focus:bg-white focus:outline-none dark:border-teal-100/15 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:focus:border-teal-400 dark:focus:bg-[#162120]"
+                      className="min-h-11 w-full rounded-xl border border-teal-900/15 bg-[#f7f6f2] px-3.5 text-sm text-teal-950 focus:border-accent-700 focus:bg-white focus:outline-none dark:border-teal-100/15 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:focus:border-accent-400 dark:focus:bg-[#162120]"
                     />
                     <div className="flex flex-wrap gap-2">
                       {GENRE_COLOR_PALETTE.map((color) => {
@@ -773,7 +821,7 @@ export function SettingsScreen() {
                             aria-pressed={selected}
                             className={`flex h-9 w-9 items-center justify-center rounded-full transition-transform ${
                               selected
-                                ? 'scale-110 ring-2 ring-teal-900 ring-offset-2 dark:ring-teal-200 dark:ring-offset-[#162120]'
+                                ? 'scale-110 ring-2 ring-accent-900 ring-offset-2 dark:ring-accent-200 dark:ring-offset-[#162120]'
                                 : ''
                             }`}
                             style={{ backgroundColor: color }}
@@ -787,7 +835,7 @@ export function SettingsScreen() {
                       <button
                         type="button"
                         onClick={() => void handleSaveGenreEdit()}
-                        className="min-h-11 flex-1 rounded-xl bg-teal-700 text-sm font-bold text-white active:bg-teal-800 dark:bg-teal-600 dark:active:bg-teal-500"
+                        className="min-h-11 flex-1 rounded-xl bg-accent-solid text-sm font-bold text-accent-fg active:bg-accent-solid-active"
                       >
                         保存
                       </button>
@@ -816,7 +864,7 @@ export function SettingsScreen() {
 
         {/* Add New Genre */}
         <div className="mt-4 space-y-2.5 rounded-xl border border-dashed border-teal-900/20 bg-[#f7f6f2]/60 p-3.5 dark:border-teal-100/20 dark:bg-[#1e2c2a]/70">
-          <div className="text-xs font-bold text-teal-900 dark:text-teal-200">
+          <div className="text-xs font-bold text-accent-900 dark:text-accent-200">
             新しいジャンルを追加
           </div>
           <input
@@ -827,7 +875,7 @@ export function SettingsScreen() {
               if (genreMessage) setGenreMessage(null);
             }}
             placeholder="例: 趣味・買い物"
-            className="min-h-11 w-full rounded-xl border border-teal-900/15 bg-white px-3.5 text-sm text-teal-950 placeholder:text-[#8c9b96] focus:border-teal-700 focus:outline-none dark:border-teal-100/15 dark:bg-[#162120] dark:text-[#e8f0ee] dark:placeholder:text-[#617570] dark:focus:border-teal-400"
+            className="min-h-11 w-full rounded-xl border border-teal-900/15 bg-white px-3.5 text-sm text-teal-950 placeholder:text-[#8c9b96] focus:border-accent-700 focus:outline-none dark:border-teal-100/15 dark:bg-[#162120] dark:text-[#e8f0ee] dark:placeholder:text-[#617570] dark:focus:border-accent-400"
           />
           <div className="flex flex-wrap gap-2">
             {GENRE_COLOR_PALETTE.map((color) => {
@@ -841,7 +889,7 @@ export function SettingsScreen() {
                   aria-pressed={selected}
                   className={`flex h-8 w-8 items-center justify-center rounded-full transition-transform ${
                     selected
-                      ? 'scale-110 ring-2 ring-teal-900 ring-offset-2 dark:ring-teal-200 dark:ring-offset-[#1e2c2a]'
+                      ? 'scale-110 ring-2 ring-accent-900 ring-offset-2 dark:ring-accent-200 dark:ring-offset-[#1e2c2a]'
                       : ''
                   }`}
                   style={{ backgroundColor: color }}
@@ -854,7 +902,7 @@ export function SettingsScreen() {
           <button
             type="button"
             onClick={() => void handleAddGenre()}
-            className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-teal-700 text-sm font-bold text-white active:bg-teal-800 dark:bg-teal-600 dark:active:bg-teal-500"
+            className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-accent-solid text-sm font-bold text-accent-fg active:bg-accent-solid-active"
           >
             <Plus className="h-4 w-4" />
             ジャンルを追加
@@ -880,7 +928,7 @@ export function SettingsScreen() {
           <button
             type="button"
             onClick={() => void handleExport()}
-            className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-teal-700 px-3 text-sm font-bold text-white active:bg-teal-800 dark:bg-teal-600 dark:active:bg-teal-500"
+            className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-accent-solid px-3 text-sm font-bold text-accent-fg active:bg-accent-solid-active"
           >
             <Download className="h-4 w-4" />
             書き出す
@@ -888,7 +936,7 @@ export function SettingsScreen() {
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-teal-700/30 bg-teal-50 px-3 text-sm font-bold text-teal-900 active:bg-teal-100 dark:border-teal-400/30 dark:bg-teal-950/60 dark:text-teal-200 dark:active:bg-teal-900/60"
+            className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-accent-700/30 bg-accent-50 px-3 text-sm font-bold text-accent-900 active:bg-accent-100 dark:border-accent-400/30 dark:bg-accent-950/60 dark:text-accent-200 dark:active:bg-accent-900/60"
           >
             <Upload className="h-4 w-4" />
             読み込む
@@ -906,7 +954,7 @@ export function SettingsScreen() {
           <p
             className={`mt-3 rounded-xl px-3.5 py-2.5 text-xs font-medium ${
               backupMessage.type === 'success'
-                ? 'bg-teal-50 text-teal-800 dark:bg-teal-950/60 dark:text-teal-200'
+                ? 'bg-accent-50 text-accent-800 dark:bg-accent-950/60 dark:text-accent-200'
                 : 'bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300'
             }`}
           >
@@ -918,7 +966,7 @@ export function SettingsScreen() {
       {/* 5. App Version & Update Check */}
       <section className="rounded-2xl border border-teal-900/10 bg-white p-5 shadow-xs dark:border-teal-100/10 dark:bg-[#162120]">
         <div className="flex items-center gap-2">
-          <Info className="h-4 w-4 text-teal-700 dark:text-teal-400" />
+          <Info className="h-4 w-4 text-accent-700 dark:text-accent-400" />
           <h2 className="text-base font-bold text-teal-950 dark:text-[#e8f0ee]">
             アプリ情報
           </h2>
@@ -945,14 +993,14 @@ export function SettingsScreen() {
           type="button"
           disabled={checkingUpdate}
           onClick={() => void handleCheckUpdate()}
-          className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-teal-900/15 bg-[#f7f6f2] px-3 text-xs font-bold text-teal-950 active:bg-teal-50 disabled:opacity-50 dark:border-teal-100/15 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]"
+          className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-teal-900/15 bg-[#f7f6f2] px-3 text-xs font-bold text-teal-950 active:bg-accent-50 disabled:opacity-50 dark:border-teal-100/15 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
           最新バージョンを確認
         </button>
 
         {updateMessage && (
-          <p className="mt-2.5 rounded-xl bg-teal-50 px-3.5 py-2 text-xs font-medium text-teal-800 dark:bg-teal-950/60 dark:text-teal-200">
+          <p className="mt-2.5 rounded-xl bg-accent-50 px-3.5 py-2 text-xs font-medium text-accent-800 dark:bg-accent-950/60 dark:text-accent-200">
             {updateMessage}
           </p>
         )}

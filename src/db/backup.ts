@@ -1,5 +1,6 @@
 import { parseDate } from '../logic/dateUtils';
 import type {
+  AccentColorId,
   AppIconId,
   DateString,
   Genre,
@@ -46,6 +47,17 @@ const TASK_KINDS = new Set<TaskKind>(['recurring', 'single']);
 const SHIFT_MODES = new Set<ShiftMode>(['once', 'shift', 'ask']);
 const MISSED_MODES = new Set<MissedMode>(['carry', 'drop']);
 const THEME_MODES = new Set<ThemeMode>(['system', 'light', 'dark']);
+const ACCENT_COLORS = new Set<AccentColorId>([
+  'teal',
+  'lightgreen',
+  'sky',
+  'blue',
+  'purple',
+  'pink',
+  'orange',
+  'yellow',
+  'slate',
+]);
 const APP_ICONS = new Set<AppIconId>(['classic', 'leaf', 'wave']);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -273,6 +285,14 @@ function validateSettings(raw: unknown): Settings | string {
     return 'テーマ設定（theme）が不正です。';
   }
 
+  const accentColor =
+    raw.accentColor === undefined
+      ? (DEFAULT_SETTINGS.accentColor ?? 'teal')
+      : raw.accentColor;
+  if (!ACCENT_COLORS.has(accentColor as AccentColorId)) {
+    return 'カラー設定（accentColor）が不正です。';
+  }
+
   const appIcon =
     raw.appIcon === undefined ? (DEFAULT_SETTINGS.appIcon ?? 'classic') : raw.appIcon;
   if (!APP_ICONS.has(appIcon as AppIconId)) {
@@ -288,6 +308,7 @@ function validateSettings(raw: unknown): Settings | string {
     workerToken,
     ntfyTopic,
     theme: theme as ThemeMode,
+    accentColor: accentColor as AccentColorId,
     appIcon: appIcon as AppIconId,
   };
 }

@@ -39,11 +39,11 @@ export function DroppableDayCell({
 
   const highlightClass =
     isOver && dropState === 'valid'
-      ? 'bg-teal-100/90 ring-2 ring-inset ring-teal-700 dark:bg-teal-900/60 dark:ring-teal-400'
+      ? 'bg-accent-100/90 ring-2 ring-inset ring-accent-700 dark:bg-accent-900/60 dark:ring-accent-400'
       : isOver && dropState === 'blocked'
         ? 'bg-red-50 ring-2 ring-inset ring-red-400 dark:bg-red-950/60 dark:ring-red-400'
         : isSelected
-          ? 'bg-teal-50/80 ring-2 ring-inset ring-teal-700 dark:bg-teal-950/70 dark:ring-teal-400'
+          ? 'bg-accent-50/80 ring-2 ring-inset ring-accent-700 dark:bg-accent-950/70 dark:ring-accent-400'
           : inCurrentMonth
             ? 'bg-white active:bg-[#f7f6f2] dark:bg-[#162120] dark:active:bg-[#1e2c2a]'
             : 'bg-[#f7f6f2]/50 active:bg-[#f7f6f2] dark:bg-[#111b1a] dark:active:bg-[#1e2c2a]';
@@ -53,6 +53,7 @@ export function DroppableDayCell({
       ref={setNodeRef}
       role="button"
       tabIndex={0}
+      data-calendar-keep-selection="true"
       aria-label={ariaLabel}
       aria-pressed={isSelected}
       onClick={onSelect}
@@ -90,7 +91,7 @@ export function StaticCalendarPill({ item, color }: StaticCalendarPillProps) {
           borderLeft: `2px solid ${color}`,
         }}
       >
-        <Check className="h-2.5 w-2.5 shrink-0 text-teal-700 dark:text-teal-400" />
+        <Check className="h-2.5 w-2.5 shrink-0 text-accent-700 dark:text-accent-400" />
         <span className="truncate">{task.name}</span>
       </div>
     );
@@ -154,7 +155,7 @@ export function DraggableCalendarPill({ item, color }: DraggableCalendarPillProp
           borderLeft: `2px solid ${color}`,
         }}
       >
-        <Check className="h-2.5 w-2.5 shrink-0 text-teal-700 dark:text-teal-400" />
+        <Check className="h-2.5 w-2.5 shrink-0 text-accent-700 dark:text-accent-400" />
         <span className="truncate">{task.name}</span>
       </div>
     );
@@ -224,7 +225,7 @@ export function DraggableDetailRow({
       <button
         type="button"
         onClick={onSelect}
-        className="flex min-h-15 min-w-0 flex-1 items-center justify-between gap-2.5 py-2.5 pl-3.5 pr-2 text-left active:bg-teal-50/70 dark:active:bg-[#243634]"
+        className="flex min-h-15 min-w-0 flex-1 items-center justify-between gap-2.5 py-2.5 pl-3.5 pr-2 text-left active:bg-accent-50/70 dark:active:bg-[#243634]"
       >
         <div className="flex min-w-0 items-center gap-3">
           <span
@@ -249,12 +250,12 @@ export function DraggableDetailRow({
                 </span>
               )}
               {occurrence.isMoved && (
-                <span className="rounded-full bg-teal-50 px-2 py-0.5 font-semibold text-teal-800 dark:bg-teal-900/50 dark:text-teal-200">
+                <span className="rounded-full bg-accent-50 px-2 py-0.5 font-semibold text-accent-800 dark:bg-accent-900/50 dark:text-accent-200">
                   移動
                 </span>
               )}
               {occurrence.isUnplannedDone && (
-                <span className="rounded-full bg-teal-50 px-2 py-0.5 font-semibold text-teal-800 dark:bg-teal-900/50 dark:text-teal-200">
+                <span className="rounded-full bg-accent-50 px-2 py-0.5 font-semibold text-accent-800 dark:bg-accent-900/50 dark:text-accent-200">
                   予定外完了
                 </span>
               )}
@@ -266,7 +267,7 @@ export function DraggableDetailRow({
                   <BellOff className="h-3 w-3" />
                 </span>
               ) : task.notifyTime ? (
-                <span className="inline-flex items-center gap-0.5 rounded-full bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-teal-800 dark:bg-teal-900/50 dark:text-teal-200">
+                <span className="inline-flex items-center gap-0.5 rounded-full bg-accent-50 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-accent-800 dark:bg-accent-900/50 dark:text-accent-200">
                   <Bell className="h-3 w-3" />
                   {task.notifyTime}
                 </span>
@@ -277,7 +278,7 @@ export function DraggableDetailRow({
 
         <div className="shrink-0">
           {occurrence.status === 'done' && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-teal-100 px-2.5 py-1 text-[11px] font-bold text-teal-800 dark:bg-teal-900/60 dark:text-teal-200">
+            <span className="inline-flex items-center gap-1 rounded-full bg-accent-100 px-2.5 py-1 text-[11px] font-bold text-accent-800 dark:bg-accent-900/60 dark:text-accent-200">
               <Check className="h-3 w-3" />
               完了
             </span>
@@ -289,7 +290,7 @@ export function DraggableDetailRow({
             </span>
           )}
           {occurrence.status === 'scheduled' && (
-            <span className="inline-flex items-center rounded-full bg-white px-2.5 py-1 text-[11px] font-bold text-teal-900 shadow-2xs dark:bg-[#162120] dark:text-teal-200">
+            <span className="inline-flex items-center rounded-full bg-white px-2.5 py-1 text-[11px] font-bold text-accent-900 shadow-2xs dark:bg-[#162120] dark:text-accent-200">
               予定
             </span>
           )}
@@ -302,7 +303,7 @@ export function DraggableDetailRow({
           {...listeners}
           {...attributes}
           aria-label={`「${task.name}」を別の日にドラッグ移動`}
-          className="flex h-12 w-10 shrink-0 cursor-grab touch-none select-none items-center justify-center rounded-xl text-[#8c9b96] active:cursor-grabbing active:bg-teal-100 active:text-teal-800 dark:text-[#6f8580] dark:active:bg-teal-900/50 dark:active:text-teal-200"
+          className="flex h-12 w-10 shrink-0 cursor-grab touch-none select-none items-center justify-center rounded-xl text-[#8c9b96] active:cursor-grabbing active:bg-accent-100 active:text-accent-800 dark:text-[#6f8580] dark:active:bg-accent-900/50 dark:active:text-accent-200"
         >
           <GripVertical className="h-5 w-5" />
         </div>

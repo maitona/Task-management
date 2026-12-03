@@ -33,6 +33,7 @@ import {
   type DayOccurrenceItem,
 } from '../logic';
 import type { DateString, Genre, Task } from '../types/domain';
+import { BottomSheet } from './BottomSheet';
 import { ShiftChoiceDialog } from './ShiftChoiceDialog';
 
 interface OccurrenceBottomSheetProps {
@@ -199,15 +200,14 @@ export function OccurrenceBottomSheet({
 
   return (
     <>
-      <div
-        className="fixed inset-0 z-40 flex items-end justify-center bg-teal-950/40 backdrop-blur-[2px] dark:bg-black/65"
-        role="dialog"
-        aria-modal="true"
-        aria-label={`${task.name} の操作`}
-      >
-        <div className="safe-bottom flex max-h-[90dvh] w-full max-w-md flex-col rounded-t-3xl bg-white shadow-2xl dark:border-t dark:border-teal-100/10 dark:bg-[#162120]">
-          {/* Header */}
-          <div className="flex items-start justify-between gap-3 border-b border-teal-950/10 px-5 py-4 dark:border-teal-100/10">
+      <BottomSheet
+        ariaLabel={`${task.name} の操作`}
+        onClose={onClose}
+        maxHeightClass="max-h-[90dvh]"
+        panelClassName="safe-bottom"
+        bodyClassName="flex-1 overflow-y-auto px-5 py-4"
+        header={
+          <div className="flex items-start justify-between gap-3 border-b border-teal-950/10 px-5 pt-2 pb-3.5 dark:border-teal-100/10">
             <div className="flex min-w-0 items-start gap-3">
               {mode === 'move' ? (
                 <button
@@ -217,7 +217,7 @@ export function OccurrenceBottomSheet({
                     setMoveError(null);
                   }}
                   aria-label="戻る"
-                  className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#f7f6f2] text-teal-900 active:bg-teal-50 dark:bg-[#1e2c2a] dark:text-teal-200 dark:active:bg-[#243634]"
+                  className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#f7f6f2] text-accent-900 active:bg-accent-50 dark:bg-[#1e2c2a] dark:text-accent-200 dark:active:bg-[#243634]"
                 >
                   <ArrowLeft className="h-4 w-4" />
                 </button>
@@ -232,7 +232,7 @@ export function OccurrenceBottomSheet({
                   {mode === 'move' ? '移動先の日付を選ぶ' : task.name}
                 </h2>
                 <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-[#5c6b66] dark:text-[#94a8a3]">
-                  <span className="font-semibold text-teal-800 dark:text-teal-300">
+                  <span className="font-semibold text-accent-800 dark:text-accent-300">
                     {formatDateJa(occurrence.date)}
                   </span>
                   <span>・{freqLabel}</span>
@@ -247,7 +247,7 @@ export function OccurrenceBottomSheet({
                       通知OFF
                     </span>
                   ) : task.notifyTime ? (
-                    <span className="inline-flex items-center gap-0.5 rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-bold tabular-nums text-teal-800 dark:bg-teal-900/50 dark:text-teal-200">
+                    <span className="inline-flex items-center gap-0.5 rounded-full bg-accent-50 px-2 py-0.5 text-[10px] font-bold tabular-nums text-accent-800 dark:bg-accent-900/50 dark:text-accent-200">
                       <Bell className="h-3 w-3" />
                       {task.notifyTime}
                     </span>
@@ -260,14 +260,13 @@ export function OccurrenceBottomSheet({
               type="button"
               onClick={onClose}
               aria-label="閉じる"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#f7f6f2] text-[#4b5a55] active:bg-teal-50 dark:bg-[#1e2c2a] dark:text-[#94a8a3] dark:active:bg-[#243634]"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#f7f6f2] text-[#4b5a55] active:bg-accent-50 dark:bg-[#1e2c2a] dark:text-[#94a8a3] dark:active:bg-[#243634]"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
-
-          {/* Body */}
-          <div className="flex-1 overflow-y-auto px-5 py-4">
+        }
+      >
             {mode === 'actions' ? (
               <div className="space-y-4">
                 {/* Primary One-Tap Actions */}
@@ -277,8 +276,8 @@ export function OccurrenceBottomSheet({
                     onClick={() => void handleToggleDone()}
                     className={`flex min-h-13 w-full items-center justify-center gap-2 rounded-2xl text-sm font-bold shadow-xs ${
                       isDone
-                        ? 'border border-teal-700/30 bg-teal-50 text-teal-900 active:bg-teal-100 dark:border-teal-400/30 dark:bg-teal-950/60 dark:text-teal-200 dark:active:bg-teal-900/60'
-                        : 'bg-teal-700 text-white active:bg-teal-800 dark:bg-teal-600 dark:active:bg-teal-500'
+                        ? 'border border-accent-700/30 bg-accent-50 text-accent-900 active:bg-accent-100 dark:border-accent-400/30 dark:bg-accent-950/60 dark:text-accent-200 dark:active:bg-accent-900/60'
+                        : 'bg-accent-solid text-accent-fg active:bg-accent-solid-active'
                     }`}
                   >
                     {isDone ? (
@@ -301,9 +300,9 @@ export function OccurrenceBottomSheet({
                         onClose();
                         onEditTask(task);
                       }}
-                      className="flex min-h-12 items-center justify-center gap-2 rounded-2xl border border-teal-950/12 bg-[#f7f6f2] text-sm font-bold text-teal-950 active:bg-teal-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]"
+                      className="flex min-h-12 items-center justify-center gap-2 rounded-2xl border border-teal-950/12 bg-[#f7f6f2] text-sm font-bold text-teal-950 active:bg-accent-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]"
                     >
-                      <Pencil className="h-4 w-4 text-teal-700 dark:text-teal-400" />
+                      <Pencil className="h-4 w-4 text-accent-700 dark:text-accent-400" />
                       {isSingle ? '予定を編集' : 'タスクを編集'}
                     </button>
 
@@ -314,9 +313,9 @@ export function OccurrenceBottomSheet({
                         setMoveError(null);
                         setMode('move');
                       }}
-                      className="flex min-h-12 items-center justify-center gap-2 rounded-2xl border border-teal-950/12 bg-[#f7f6f2] text-sm font-bold text-teal-950 active:bg-teal-50 disabled:opacity-40 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]"
+                      className="flex min-h-12 items-center justify-center gap-2 rounded-2xl border border-teal-950/12 bg-[#f7f6f2] text-sm font-bold text-teal-950 active:bg-accent-50 disabled:opacity-40 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]"
                     >
-                      <CalendarArrowUp className="h-4 w-4 text-teal-700 dark:text-teal-400" />
+                      <CalendarArrowUp className="h-4 w-4 text-accent-700 dark:text-accent-400" />
                       別の日に移動
                     </button>
                   </div>
@@ -417,7 +416,7 @@ export function OccurrenceBottomSheet({
                       key={quick.label}
                       type="button"
                       onClick={() => void handlePickTargetDate(quick.date)}
-                      className="min-h-10 rounded-xl border border-teal-900/15 bg-[#f7f6f2] text-xs font-bold text-teal-950 active:bg-teal-100 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]"
+                      className="min-h-10 rounded-xl border border-teal-900/15 bg-[#f7f6f2] text-xs font-bold text-teal-950 active:bg-accent-100 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]"
                     >
                       {quick.label}
                     </button>
@@ -437,7 +436,7 @@ export function OccurrenceBottomSheet({
                       type="button"
                       onClick={() => handleStepPickerMonth(-1)}
                       aria-label="前の月"
-                      className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#f7f6f2] text-teal-900 active:bg-teal-50 dark:bg-[#1e2c2a] dark:text-teal-200 dark:active:bg-[#243634]"
+                      className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#f7f6f2] text-accent-900 active:bg-accent-50 dark:bg-[#1e2c2a] dark:text-accent-200 dark:active:bg-[#243634]"
                     >
                       <ChevronLeft className="h-4 w-4" />
                     </button>
@@ -448,7 +447,7 @@ export function OccurrenceBottomSheet({
                       type="button"
                       onClick={() => handleStepPickerMonth(1)}
                       aria-label="次の月"
-                      className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#f7f6f2] text-teal-900 active:bg-teal-50 dark:bg-[#1e2c2a] dark:text-teal-200 dark:active:bg-[#243634]"
+                      className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#f7f6f2] text-accent-900 active:bg-accent-50 dark:bg-[#1e2c2a] dark:text-accent-200 dark:active:bg-[#243634]"
                     >
                       <ChevronRight className="h-4 w-4" />
                     </button>
@@ -475,12 +474,12 @@ export function OccurrenceBottomSheet({
                           onClick={() => void handlePickTargetDate(cell.date)}
                           className={`flex h-10 flex-col items-center justify-center rounded-xl text-xs font-bold tabular-nums transition-colors ${
                             isOrigin
-                              ? 'bg-teal-700 text-white dark:bg-teal-600'
+                              ? 'bg-accent-solid text-accent-fg'
                               : isAfterEnd
                                 ? 'text-[#c0cbc7] opacity-40 dark:text-[#4b5f5a]'
                                 : cell.inCurrentMonth
-                                  ? 'bg-white text-teal-950 shadow-2xs active:bg-teal-100 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
-                                  : 'bg-white/40 text-[#8c9b96] active:bg-teal-50 dark:bg-[#162120]/50 dark:text-[#5d716c] dark:active:bg-[#243634]'
+                                  ? 'bg-white text-teal-950 shadow-2xs active:bg-accent-100 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
+                                  : 'bg-white/40 text-[#8c9b96] active:bg-accent-50 dark:bg-[#162120]/50 dark:text-[#5d716c] dark:active:bg-[#243634]'
                           }`}
                         >
                           <span>{cell.dayOfMonth}</span>
@@ -503,9 +502,7 @@ export function OccurrenceBottomSheet({
                 </p>
               </div>
             )}
-          </div>
-        </div>
-      </div>
+      </BottomSheet>
 
       {pendingMoveAsk && (
         <ShiftChoiceDialog

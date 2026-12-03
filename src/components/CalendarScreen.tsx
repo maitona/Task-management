@@ -17,7 +17,6 @@ import {
   createHorizontalWheelState,
   decideSwipeMonthDelta,
   detectSwipeAxis,
-  formatDate,
   groupOccurrencesByDate,
   isSingleTask,
   moveOccurrenceAndShift,
@@ -44,8 +43,8 @@ import { ShiftChoiceDialog } from './ShiftChoiceDialog';
 interface CalendarScreenProps {
   tasks: readonly Task[];
   genres: readonly Genre[];
-  selectedDate: DateString;
-  onSelectedDateChange: (date: DateString) => void;
+  selectedDate: DateString | null;
+  onSelectedDateChange: (date: DateString | null) => void;
   onAddSingleForDate: (date: DateString) => void;
   onSelectOccurrence: (item: DayOccurrenceItem) => void;
   onSaveTask: (task: Task) => Promise<void>;
@@ -65,7 +64,7 @@ function formatJapaneseFullDay(dateStr: DateString): string {
 interface MonthGridPanelProps {
   grid: MonthCalendarGrid;
   today: DateString;
-  selectedDate: DateString;
+  selectedDate: DateString | null;
   occurrencesByDate: Map<DateString, DayOccurrenceItem[]>;
   genreMap: Map<string, Genre>;
   interactive: boolean;
@@ -103,7 +102,7 @@ function MonthGridPanel({
               <span
                 className={`flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] font-bold tabular-nums ${
                   isToday
-                    ? 'bg-teal-700 text-white dark:bg-teal-500 dark:text-[#0b1312]'
+                    ? 'bg-accent-solid text-accent-fg'
                     : !cell.inCurrentMonth
                       ? 'text-[#9aa7a2] dark:text-[#526560]'
                       : cell.weekday === 0
@@ -191,7 +190,10 @@ export function CalendarScreen({
 }: CalendarScreenProps) {
   const today = useMemo(() => toDateString(new Date()), []);
   const todayParsed = useMemo(() => parseDate(today), [today]);
-  const initialParsed = useMemo(() => parseDate(selectedDate), [selectedDate]);
+  const initialParsed = useMemo(
+    () => parseDate(selectedDate ?? today),
+    [selectedDate, today],
+  );
 
   const [viewYM, setViewYM] = useState({
     year: initialParsed.year,
@@ -308,13 +310,9 @@ export function CalendarScreen({
       const next = stepYearMonth(viewYMRef.current.year, viewYMRef.current.month, delta);
       viewYMRef.current = next;
       setViewYM(next);
-      if (next.year === todayParsed.year && next.month === todayParsed.month) {
-        onSelectedDateChange(today);
-      } else {
-        onSelectedDateChange(formatDate(next.year, next.month, 1));
-      }
+      onSelectedDateChange(null);
     },
-    [onSelectedDateChange, today, todayParsed.month, todayParsed.year],
+    [onSelectedDateChange],
   );
 
   const flushPendingSlide = useCallback(() => {
@@ -522,17 +520,47 @@ export function CalendarScreen({
     };
   }, [animateMonthStep, animateSnapBack, flushPendingSlide]);
 
+  // Deselect date when tapping any empty area outside date cells, buttons, and detail card
+  useEffect(() => {
+    if (selectedDate === null) return;
+
+    const handleDocumentClick = (e: MouseEvent) => {
+      if (
+        Date.now() < suppressClickUntilRef.current ||
+        activeDragItemRef.current !== null ||
+        pendingDropAsk !== null
+      ) {
+        return;
+      }
+      const target = e.target instanceof Element ? e.target : null;
+      if (!target) return;
+      if (
+        target.closest(
+          '[role="dialog"], button, a, input, select, textarea, [data-calendar-keep-selection="true"]',
+        )
+      ) {
+        return;
+      }
+      onSelectedDateChange(null);
+    };
+
+    document.addEventListener('click', handleDocumentClick);
+    return () => {
+      document.removeEventListener('click', handleDocumentClick);
+    };
+  }, [selectedDate, pendingDropAsk, onSelectedDateChange]);
+
   const handleJumpToday = () => {
     flushPendingSlide();
     setViewYM({ year: todayParsed.year, month: todayParsed.month });
-    onSelectedDateChange(today);
+    onSelectedDateChange(null);
   };
 
   const handleSelectDate = (date: DateString) => {
     if (Date.now() < suppressClickUntilRef.current) {
       return;
     }
-    onSelectedDateChange(date);
+    onSelectedDateChange(selectedDate === date ? null : date);
   };
 
   const handleToggleGenre = (genreId: string) => {
@@ -633,7 +661,9 @@ export function CalendarScreen({
         ? `ジャンル別表示: ${genreMap.get(effectiveSelectedGenreIds[0])?.name ?? ''}`
         : `組み合わせ表示（${effectiveSelectedGenreIds.length}ジャンル）`;
 
-  const selectedDayItems = occurrencesByDate.get(selectedDate) ?? [];
+  const selectedDayItems = selectedDate
+    ? (occurrencesByDate.get(selectedDate) ?? [])
+    : [];
 
   const trackTransform =
     slidingToDelta === -1
@@ -666,8 +696,8 @@ export function CalendarScreen({
               aria-pressed={effectiveSelectedGenreIds === null}
               className={`min-h-10 rounded-xl border px-3 text-xs font-bold transition-colors ${
                 effectiveSelectedGenreIds === null
-                  ? 'border-teal-800 bg-teal-700 text-white shadow-2xs dark:border-teal-500 dark:bg-teal-600'
-                  : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
+                  ? 'border-accent-solid-border bg-accent-solid text-accent-fg shadow-2xs'
+                  : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-accent-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
               }`}
             >
               すべて
@@ -685,7 +715,7 @@ export function CalendarScreen({
                   className={`flex min-h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors ${
                     isSelected
                       ? 'border-transparent text-white shadow-2xs'
-                      : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
+                      : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-accent-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
                   }`}
                   style={isSelected ? { backgroundColor: genre.color } : undefined}
                 >
@@ -704,7 +734,7 @@ export function CalendarScreen({
 
         {/* Drag Active Guide Banner */}
         {activeDragItem && (
-          <div className="flex items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-bold text-white shadow-sm dark:bg-teal-600">
+          <div className="flex items-center justify-center gap-1.5 rounded-xl bg-accent-solid px-3.5 py-2 text-xs font-bold text-accent-fg shadow-sm">
             <Move className="h-3.5 w-3.5" />
             <span>
               「{activeDragItem.task.name}」を移動先の日付にドロップしてください
@@ -720,7 +750,7 @@ export function CalendarScreen({
               type="button"
               onClick={() => animateMonthStep(-1)}
               aria-label="前の月"
-              className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#f7f6f2] text-teal-900 active:bg-teal-50 dark:bg-[#1e2c2a] dark:text-teal-200 dark:active:bg-[#243634]"
+              className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#f7f6f2] text-accent-900 active:bg-accent-50 dark:bg-[#1e2c2a] dark:text-accent-200 dark:active:bg-[#243634]"
             >
               <ChevronLeft className="h-5 w-5" />
             </button>
@@ -733,7 +763,7 @@ export function CalendarScreen({
                 <button
                   type="button"
                   onClick={handleJumpToday}
-                  className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-teal-50 px-2.5 text-[11px] font-bold text-teal-800 active:bg-teal-100 dark:bg-teal-900/50 dark:text-teal-200 dark:active:bg-teal-900/70"
+                  className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-accent-50 px-2.5 text-[11px] font-bold text-accent-800 active:bg-accent-100 dark:bg-accent-900/50 dark:text-accent-200 dark:active:bg-accent-900/70"
                 >
                   <RotateCcw className="h-3 w-3" />
                   今月
@@ -745,7 +775,7 @@ export function CalendarScreen({
               type="button"
               onClick={() => animateMonthStep(1)}
               aria-label="次の月"
-              className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#f7f6f2] text-teal-900 active:bg-teal-50 dark:bg-[#1e2c2a] dark:text-teal-200 dark:active:bg-[#243634]"
+              className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#f7f6f2] text-accent-900 active:bg-accent-50 dark:bg-[#1e2c2a] dark:text-accent-200 dark:active:bg-[#243634]"
             >
               <ChevronRight className="h-5 w-5" />
             </button>
@@ -822,11 +852,11 @@ export function CalendarScreen({
           <div className="space-y-1 border-t border-teal-950/8 bg-[#f7f6f2]/60 px-3 py-2 text-center text-[11px] text-[#5c6b66] dark:border-teal-100/10 dark:bg-[#121c1b] dark:text-[#94a8a3]">
             <div className="flex items-center justify-center gap-4">
               <span className="inline-flex items-center gap-1">
-                <span className="h-2.5 w-2.5 rounded-xs bg-teal-700/25 ring-1 ring-teal-700 dark:bg-teal-400/25 dark:ring-teal-400" />
+                <span className="h-2.5 w-2.5 rounded-xs bg-accent-700/25 ring-1 ring-accent-700 dark:bg-accent-400/25 dark:ring-accent-400" />
                 予定
               </span>
               <span className="inline-flex items-center gap-1">
-                <Check className="h-3 w-3 text-teal-700 dark:text-teal-400" />
+                <Check className="h-3 w-3 text-accent-700 dark:text-accent-400" />
                 完了
               </span>
               <span className="inline-flex items-center gap-1">
@@ -840,55 +870,64 @@ export function CalendarScreen({
           </div>
         </section>
 
-        {/* 3. Selected Day Detail List */}
-        <section className="rounded-2xl border border-teal-900/10 bg-white p-4 shadow-xs dark:border-teal-100/10 dark:bg-[#162120]">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-teal-950 dark:text-[#e8f0ee]">
-              {formatJapaneseFullDay(selectedDate)}
-              {selectedDate === today && (
-                <span className="ml-2 rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-bold text-teal-800 dark:bg-teal-900/50 dark:text-teal-200">
-                  今日
+        {/* 3. Selected Day Detail List (or 1-line hint when no date is selected) */}
+        {selectedDate !== null ? (
+          <section
+            data-calendar-keep-selection="true"
+            className="rounded-2xl border border-teal-900/10 bg-white p-4 shadow-xs dark:border-teal-100/10 dark:bg-[#162120]"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-teal-950 dark:text-[#e8f0ee]">
+                {formatJapaneseFullDay(selectedDate)}
+                {selectedDate === today && (
+                  <span className="ml-2 rounded-full bg-accent-50 px-2 py-0.5 text-[11px] font-bold text-accent-800 dark:bg-accent-900/50 dark:text-accent-200">
+                    今日
+                  </span>
+                )}
+              </h3>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-medium text-[#5c6b66] dark:text-[#94a8a3]">
+                  {selectedDayItems.length}件
                 </span>
-              )}
-            </h3>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-medium text-[#5c6b66] dark:text-[#94a8a3]">
-                {selectedDayItems.length}件
-              </span>
-              <button
-                type="button"
-                onClick={() => onAddSingleForDate(selectedDate)}
-                className="inline-flex min-h-8 items-center gap-1 rounded-xl border border-teal-700/25 bg-teal-50 px-2.5 text-[11px] font-bold text-teal-800 active:bg-teal-100 dark:border-teal-400/30 dark:bg-teal-950/60 dark:text-teal-200 dark:active:bg-teal-900/60"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                予定追加
-              </button>
+                <button
+                  type="button"
+                  onClick={() => onAddSingleForDate(selectedDate)}
+                  className="inline-flex min-h-8 items-center gap-1 rounded-xl border border-accent-700/25 bg-accent-50 px-2.5 text-[11px] font-bold text-accent-800 active:bg-accent-100 dark:border-accent-400/30 dark:bg-accent-950/60 dark:text-accent-200 dark:active:bg-accent-900/60"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  予定追加
+                </button>
+              </div>
             </div>
-          </div>
 
-          {selectedDayItems.length === 0 ? (
-            <p className="mt-3 rounded-xl bg-[#f7f6f2] px-3.5 py-4 text-center text-xs text-[#5c6b66] dark:bg-[#1e2c2a] dark:text-[#94a8a3]">
-              この日の表示対象タスクはありません
-            </p>
-          ) : (
-            <div className="mt-3 space-y-2">
-              {selectedDayItems.map((item) => (
-                <DraggableDetailRow
-                  key={`${item.task.id}-${item.occurrence.date}`}
-                  item={item}
-                  genre={genreMap.get(item.task.genreId)}
-                  onSelect={() => onSelectOccurrence(item)}
-                />
-              ))}
-            </div>
-          )}
-        </section>
+            {selectedDayItems.length === 0 ? (
+              <p className="mt-3 rounded-xl bg-[#f7f6f2] px-3.5 py-4 text-center text-xs text-[#5c6b66] dark:bg-[#1e2c2a] dark:text-[#94a8a3]">
+                この日の表示対象タスクはありません
+              </p>
+            ) : (
+              <div className="mt-3 space-y-2">
+                {selectedDayItems.map((item) => (
+                  <DraggableDetailRow
+                    key={`${item.task.id}-${item.occurrence.date}`}
+                    item={item}
+                    genre={genreMap.get(item.task.genreId)}
+                    onSelect={() => onSelectOccurrence(item)}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+        ) : (
+          <p className="py-1 text-center text-xs font-medium text-[#788782] dark:text-[#7c928d]">
+            日付をタップすると、その日のタスク詳細を表示します
+          </p>
+        )}
       </div>
 
       {/* Floating Drag Preview */}
       <DragOverlay dropAnimation={null}>
         {activeDragItem ? (
-          <div className="flex items-center gap-2 rounded-xl border border-teal-700/30 bg-white px-3 py-2 text-xs font-bold text-teal-950 shadow-xl dark:border-teal-400/35 dark:bg-[#1e2c2a] dark:text-[#e8f0ee]">
+          <div className="flex items-center gap-2 rounded-xl border border-accent-700/30 bg-white px-3 py-2 text-xs font-bold text-teal-950 shadow-xl dark:border-accent-400/35 dark:bg-[#1e2c2a] dark:text-[#e8f0ee]">
             <span
               className="h-3 w-3 shrink-0 rounded-full"
               style={{

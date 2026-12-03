@@ -5,12 +5,17 @@ import { OccurrenceBottomSheet } from './components/OccurrenceBottomSheet';
 import { SettingsScreen } from './components/SettingsScreen';
 import { TaskEditorSheet } from './components/TaskEditorSheet';
 import { TodayScreen } from './components/TodayScreen';
-import { toDateString, type DayOccurrenceItem } from './logic';
+import type { DayOccurrenceItem } from './logic';
 import { useAppData } from './store/AppDataContext';
 import type { DateString, Task, TaskKind } from './types/domain';
 import { formatJapaneseDate } from './utils/pwa';
 import { applyAppIconToDocument, getAppIconOption } from './utils/appIcon';
-import { applyThemeToDocument, getAppVersionInfo } from './utils/theme';
+import {
+  applyAccentColorToDocument,
+  applyThemeToDocument,
+  getAppVersionInfo,
+  resolveAccentColor,
+} from './utils/theme';
 
 type TabKey = 'today' | 'calendar' | 'settings';
 
@@ -28,9 +33,8 @@ export function App() {
     initialDate?: DateString;
     initialKind?: TaskKind;
   }>({});
-  const [calendarSelectedDate, setCalendarSelectedDate] = useState<DateString>(() =>
-    toDateString(new Date()),
-  );
+  const [calendarSelectedDate, setCalendarSelectedDate] =
+    useState<DateString | null>(null);
   const [selectedOccurrence, setSelectedOccurrence] =
     useState<DayOccurrenceItem | null>(null);
   const [calendarFeedback, setCalendarFeedback] = useState<string | null>(null);
@@ -39,10 +43,16 @@ export function App() {
   const todayLabel = formatJapaneseDate(new Date());
   const versionInfo = useMemo(() => getAppVersionInfo(), []);
   const themeMode = settings.theme ?? 'system';
+  const accentColor = resolveAccentColor(settings.accentColor);
   const appIconOption = useMemo(
     () => getAppIconOption(settings.appIcon),
     [settings.appIcon],
   );
+
+  // Sync accent color theme whenever selected accentColor changes
+  useEffect(() => {
+    applyAccentColorToDocument(accentColor);
+  }, [accentColor]);
 
   // Sync favicon & apple-touch-icon whenever selected appIcon changes
   useEffect(() => {
@@ -139,12 +149,12 @@ export function App() {
         {activeTab === 'calendar' && (
           <div className="space-y-3">
             {calendarFeedback && (
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-teal-700/15 bg-teal-50 px-3.5 py-2.5 text-xs font-semibold text-teal-900 dark:border-teal-400/20 dark:bg-teal-950/60 dark:text-teal-200">
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-accent-700/15 bg-accent-50 px-3.5 py-2.5 text-xs font-semibold text-accent-900 dark:border-accent-400/20 dark:bg-accent-950/60 dark:text-accent-200">
                 <span>{calendarFeedback}</span>
                 <button
                   type="button"
                   onClick={() => setCalendarFeedback(null)}
-                  className="shrink-0 text-[11px] font-bold text-teal-700 dark:text-teal-300"
+                  className="shrink-0 text-[11px] font-bold text-accent-700 dark:text-accent-300"
                 >
                   閉じる
                 </button>
@@ -175,13 +185,13 @@ export function App() {
             type="button"
             onClick={() =>
               openCreateSheet(
-                activeTab === 'calendar'
+                activeTab === 'calendar' && calendarSelectedDate
                   ? { initialDate: calendarSelectedDate }
                   : {},
               )
             }
             aria-label="新しいタスク・予定を追加"
-            className="pointer-events-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-teal-700 text-white shadow-lg shadow-teal-950/20 active:scale-95 active:bg-teal-800 dark:bg-teal-600 dark:shadow-black/40 dark:active:bg-teal-500"
+            className="pointer-events-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-accent-solid text-accent-fg shadow-lg shadow-black/20 active:scale-95 active:bg-accent-solid-active dark:shadow-black/40"
           >
             <Plus className="h-7 w-7" strokeWidth={2.5} />
           </button>
@@ -203,7 +213,7 @@ export function App() {
                 aria-current={isActive ? 'page' : undefined}
                 className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-xs font-semibold transition-colors ${
                   isActive
-                    ? 'bg-teal-50 text-teal-800 dark:bg-teal-900/50 dark:text-teal-200'
+                    ? 'bg-accent-50 text-accent-800 dark:bg-accent-900/50 dark:text-accent-200'
                     : 'text-[#5c6b66] active:bg-teal-950/5 dark:text-[#94a8a3] dark:active:bg-teal-100/5'
                 }`}
               >

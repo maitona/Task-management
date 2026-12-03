@@ -26,6 +26,7 @@ import type {
   TaskKind,
 } from '../types/domain';
 import { createId, stepTimeString } from '../utils/time';
+import { BottomSheet } from './BottomSheet';
 import { StepperControl } from './StepperControl';
 
 type TaskNotifyMode = 'default' | 'custom' | 'off';
@@ -284,15 +285,13 @@ export function TaskEditorSheet({
       : '新しいタスク';
 
   return (
-    <div
-      className="fixed inset-0 z-40 flex items-end justify-center bg-teal-950/40 backdrop-blur-[2px] dark:bg-black/65"
-      role="dialog"
-      aria-modal="true"
-      aria-label={headerTitle}
-    >
-      <div className="flex max-h-[92dvh] w-full max-w-md flex-col rounded-t-3xl bg-white shadow-2xl dark:border-t dark:border-teal-100/10 dark:bg-[#162120]">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-teal-950/10 px-5 py-4 dark:border-teal-100/10">
+    <BottomSheet
+      ariaLabel={headerTitle}
+      onClose={onClose}
+      maxHeightClass="max-h-[92dvh]"
+      bodyClassName="flex-1 space-y-5 overflow-y-auto px-5 py-5"
+      header={
+        <div className="flex items-center justify-between border-b border-teal-950/10 px-5 pt-2 pb-3.5 dark:border-teal-100/10">
           <h2 className="text-lg font-bold text-teal-950 dark:text-[#e8f0ee]">
             {headerTitle}
           </h2>
@@ -300,15 +299,30 @@ export function TaskEditorSheet({
             type="button"
             onClick={onClose}
             aria-label="閉じる"
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-[#f7f6f2] text-[#4b5a55] active:bg-teal-50 dark:bg-[#1e2c2a] dark:text-[#94a8a3] dark:active:bg-[#243634]"
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-[#f7f6f2] text-[#4b5a55] active:bg-accent-50 dark:bg-[#1e2c2a] dark:text-[#94a8a3] dark:active:bg-[#243634]"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
-
-        {/* Scrollable body */}
-        <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5">
-          {/* Kind Toggle (Creation only: Recurring vs Single) */}
+      }
+      footer={
+        <div className="safe-bottom border-t border-teal-950/10 bg-white px-5 pt-3 dark:border-teal-100/10 dark:bg-[#162120]">
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => void handleSubmit()}
+            className="min-h-13 w-full rounded-2xl bg-accent-solid text-base font-bold text-accent-fg shadow-sm active:bg-accent-solid-active disabled:opacity-50"
+          >
+            {isEditing
+              ? '変更を保存'
+              : isSingle
+                ? 'この予定を追加'
+                : 'このタスクを追加'}
+          </button>
+        </div>
+      }
+    >
+      {/* Kind Toggle (Creation only: Recurring vs Single) */}
           {!isEditing && (
             <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-[#f7f6f2] p-1 dark:bg-[#1e2c2a]">
               <button
@@ -320,7 +334,7 @@ export function TaskEditorSheet({
                 aria-pressed={!isSingle}
                 className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-colors ${
                   !isSingle
-                    ? 'bg-teal-700 text-white shadow-2xs dark:bg-teal-600'
+                    ? 'bg-accent-solid text-accent-fg shadow-2xs'
                     : 'text-[#5c6b66] active:bg-white/70 dark:text-[#94a8a3] dark:active:bg-[#243634]'
                 }`}
               >
@@ -336,7 +350,7 @@ export function TaskEditorSheet({
                 aria-pressed={isSingle}
                 className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-colors ${
                   isSingle
-                    ? 'bg-teal-700 text-white shadow-2xs dark:bg-teal-600'
+                    ? 'bg-accent-solid text-accent-fg shadow-2xs'
                     : 'text-[#5c6b66] active:bg-white/70 dark:text-[#94a8a3] dark:active:bg-[#243634]'
                 }`}
               >
@@ -363,7 +377,7 @@ export function TaskEditorSheet({
                 if (validationError) setValidationError(null);
               }}
               placeholder={isSingle ? '例: 歯医者に行く・書類を提出' : '例: 洗濯機を回す'}
-              className="min-h-12 w-full rounded-xl border border-teal-900/15 bg-[#f7f6f2] px-4 text-base text-teal-950 placeholder:text-[#8c9b96] focus:border-teal-700 focus:bg-white focus:outline-none dark:border-teal-100/15 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:placeholder:text-[#617570] dark:focus:border-teal-400 dark:focus:bg-[#162120]"
+              className="min-h-12 w-full rounded-xl border border-teal-900/15 bg-[#f7f6f2] px-4 text-base text-teal-950 placeholder:text-[#8c9b96] focus:border-accent-700 focus:bg-white focus:outline-none dark:border-teal-100/15 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:placeholder:text-[#617570] dark:focus:border-accent-400 dark:focus:bg-[#162120]"
             />
             {validationError && (
               <p className="text-xs font-medium text-red-600 dark:text-red-400">
@@ -388,8 +402,8 @@ export function TaskEditorSheet({
                     aria-pressed={selected}
                     className={`flex min-h-11 items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold transition-colors ${
                       selected
-                        ? 'border-teal-800 bg-teal-700 text-white shadow-2xs dark:border-teal-500 dark:bg-teal-600'
-                        : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
+                        ? 'border-accent-solid-border bg-accent-solid text-accent-fg shadow-2xs'
+                        : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-accent-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
                     }`}
                   >
                     <span
@@ -410,7 +424,7 @@ export function TaskEditorSheet({
                 <span className="text-xs font-bold tracking-wide text-[#5c6b66] dark:text-[#94a8a3]">
                   頻度
                 </span>
-                <span className="rounded-full bg-teal-50 px-3 py-0.5 text-xs font-bold text-teal-800 dark:bg-teal-900/50 dark:text-teal-200">
+                <span className="rounded-full bg-accent-50 px-3 py-0.5 text-xs font-bold text-accent-800 dark:bg-accent-900/50 dark:text-accent-200">
                   {frequencyLabel}
                 </span>
               </div>
@@ -426,8 +440,8 @@ export function TaskEditorSheet({
                       aria-pressed={selected}
                       className={`min-h-11 rounded-xl border text-sm font-bold transition-colors ${
                         selected
-                          ? 'border-teal-800 bg-teal-700 text-white shadow-2xs dark:border-teal-500 dark:bg-teal-600'
-                          : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
+                          ? 'border-accent-solid-border bg-accent-solid text-accent-fg shadow-2xs'
+                          : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-accent-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
                       }`}
                     >
                       {opt.label}単位
@@ -455,7 +469,7 @@ export function TaskEditorSheet({
               />
 
               {/* Preview */}
-              <div className="rounded-xl bg-teal-50/70 px-3.5 py-2.5 text-xs text-teal-900 dark:bg-teal-950/50 dark:text-teal-200">
+              <div className="rounded-xl bg-accent-50/70 px-3.5 py-2.5 text-xs text-accent-900 dark:bg-accent-950/50 dark:text-accent-200">
                 <div className="font-semibold">
                   {isEditing ? '頻度変更時の今後の配置イメージ' : '配置イメージ（先頭4回）'}
                 </div>
@@ -463,7 +477,7 @@ export function TaskEditorSheet({
                   {previewDates.map((d) => (
                     <span
                       key={d}
-                      className="rounded-lg bg-white px-2 py-0.5 font-medium text-teal-900 shadow-2xs dark:bg-[#162120] dark:text-teal-200"
+                      className="rounded-lg bg-white px-2 py-0.5 font-medium text-accent-900 shadow-2xs dark:bg-[#162120] dark:text-accent-200"
                     >
                       {formatShortDate(d)}
                     </span>
@@ -489,7 +503,7 @@ export function TaskEditorSheet({
                       setStartDate(e.target.value);
                     }
                   }}
-                  className="rounded-lg border border-teal-900/15 bg-[#f7f6f2] px-2.5 py-1 text-xs font-semibold text-teal-950 focus:border-teal-700 focus:bg-white focus:outline-none dark:border-teal-100/15 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:focus:border-teal-400 dark:focus:bg-[#162120]"
+                  className="rounded-lg border border-teal-900/15 bg-[#f7f6f2] px-2.5 py-1 text-xs font-semibold text-teal-950 focus:border-accent-700 focus:bg-white focus:outline-none dark:border-teal-100/15 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:focus:border-accent-400 dark:focus:bg-[#162120]"
                 />
               </div>
               <StepperControl
@@ -513,8 +527,8 @@ export function TaskEditorSheet({
                       aria-pressed={selected}
                       className={`min-h-10 rounded-xl border text-xs font-semibold ${
                         selected
-                          ? 'border-teal-800 bg-teal-700 text-white dark:border-teal-500 dark:bg-teal-600'
-                          : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
+                          ? 'border-accent-solid-border bg-accent-solid text-accent-fg'
+                          : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-accent-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
                       }`}
                     >
                       {preset.label}
@@ -542,14 +556,14 @@ export function TaskEditorSheet({
                       aria-pressed={selected}
                       className={`flex min-h-14 flex-col items-center justify-center rounded-xl border px-1.5 py-2 text-center transition-colors ${
                         selected
-                          ? 'border-teal-800 bg-teal-700 text-white shadow-2xs dark:border-teal-500 dark:bg-teal-600'
-                          : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
+                          ? 'border-accent-solid-border bg-accent-solid text-accent-fg shadow-2xs'
+                          : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-accent-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
                       }`}
                     >
                       <span className="text-xs font-bold">{opt.label}</span>
                       <span
                         className={`mt-0.5 text-[10px] leading-tight ${
-                          selected ? 'text-teal-100' : 'text-[#5c6b66] dark:text-[#94a8a3]'
+                          selected ? 'text-accent-fg-muted' : 'text-[#5c6b66] dark:text-[#94a8a3]'
                         }`}
                       >
                         {opt.desc}
@@ -577,14 +591,14 @@ export function TaskEditorSheet({
                     aria-pressed={selected}
                     className={`flex min-h-14 flex-col items-center justify-center rounded-xl border px-2 py-2 text-center transition-colors ${
                       selected
-                        ? 'border-teal-800 bg-teal-700 text-white shadow-2xs dark:border-teal-500 dark:bg-teal-600'
-                        : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
+                        ? 'border-accent-solid-border bg-accent-solid text-accent-fg shadow-2xs'
+                        : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-accent-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
                     }`}
                   >
                     <span className="text-xs font-bold">{opt.label}</span>
                     <span
                       className={`mt-0.5 text-[10px] leading-tight ${
-                        selected ? 'text-teal-100' : 'text-[#5c6b66] dark:text-[#94a8a3]'
+                        selected ? 'text-accent-fg-muted' : 'text-[#5c6b66] dark:text-[#94a8a3]'
                       }`}
                     >
                       {opt.desc}
@@ -639,8 +653,8 @@ export function TaskEditorSheet({
                     aria-pressed={selected}
                     className={`flex min-h-14 flex-col items-center justify-center rounded-xl border px-1.5 py-2 text-center transition-colors ${
                       selected
-                        ? 'border-teal-800 bg-teal-700 text-white shadow-2xs dark:border-teal-500 dark:bg-teal-600'
-                        : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
+                        ? 'border-accent-solid-border bg-accent-solid text-accent-fg shadow-2xs'
+                        : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-accent-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
                     }`}
                   >
                     <span className="inline-flex items-center gap-1 text-xs font-bold">
@@ -649,7 +663,7 @@ export function TaskEditorSheet({
                     </span>
                     <span
                       className={`mt-0.5 text-[10px] leading-tight tabular-nums ${
-                        selected ? 'text-teal-100' : 'text-[#5c6b66] dark:text-[#94a8a3]'
+                        selected ? 'text-accent-fg-muted' : 'text-[#5c6b66] dark:text-[#94a8a3]'
                       }`}
                     >
                       {opt.desc}
@@ -677,7 +691,7 @@ export function TaskEditorSheet({
                       onClick={() =>
                         setCustomNotifyTime((prev) => stepTimeString(prev, btn.delta))
                       }
-                      className="min-h-10 rounded-xl border border-teal-900/15 bg-white text-xs font-bold text-teal-900 shadow-2xs active:bg-teal-50 dark:border-teal-100/15 dark:bg-[#162120] dark:text-teal-200 dark:active:bg-[#243634]"
+                      className="min-h-10 rounded-xl border border-teal-900/15 bg-white text-xs font-bold text-accent-900 shadow-2xs active:bg-accent-50 dark:border-teal-100/15 dark:bg-[#162120] dark:text-accent-200 dark:active:bg-[#243634]"
                     >
                       {btn.label}
                     </button>
@@ -694,8 +708,8 @@ export function TaskEditorSheet({
                         aria-pressed={selected}
                         className={`min-h-9 rounded-xl border text-xs font-semibold tabular-nums ${
                           selected
-                            ? 'border-teal-800 bg-teal-700 text-white dark:border-teal-500 dark:bg-teal-600'
-                            : 'border-teal-950/10 bg-white/80 text-[#5c6b66] active:bg-teal-50 dark:border-teal-100/12 dark:bg-[#162120]/80 dark:text-[#94a8a3] dark:active:bg-[#243634]'
+                            ? 'border-accent-solid-border bg-accent-solid text-accent-fg'
+                            : 'border-teal-950/10 bg-white/80 text-[#5c6b66] active:bg-accent-50 dark:border-teal-100/12 dark:bg-[#162120]/80 dark:text-[#94a8a3] dark:active:bg-[#243634]'
                         }`}
                       >
                         {preset}
@@ -747,24 +761,6 @@ export function TaskEditorSheet({
               )}
             </div>
           )}
-        </div>
-
-        {/* Sticky Footer */}
-        <div className="safe-bottom border-t border-teal-950/10 bg-white px-5 pt-3 dark:border-teal-100/10 dark:bg-[#162120]">
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={() => void handleSubmit()}
-            className="min-h-13 w-full rounded-2xl bg-teal-700 text-base font-bold text-white shadow-sm active:bg-teal-800 disabled:opacity-50 dark:bg-teal-600 dark:active:bg-teal-500"
-          >
-            {isEditing
-              ? '変更を保存'
-              : isSingle
-                ? 'この予定を追加'
-                : 'このタスクを追加'}
-          </button>
-        </div>
-      </div>
-    </div>
+    </BottomSheet>
   );
 }

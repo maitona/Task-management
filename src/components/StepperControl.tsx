@@ -35,7 +35,7 @@ export function StepperControl({
           onClick={onDecrement}
           disabled={disableDecrement}
           aria-label={`${label}を減らす`}
-          className="flex h-11 w-11 items-center justify-center rounded-xl border border-teal-900/15 bg-white text-teal-900 shadow-2xs active:bg-teal-50 disabled:opacity-35 dark:border-teal-100/15 dark:bg-[#162120] dark:text-teal-200 dark:active:bg-[#243634]"
+          className="flex h-11 w-11 items-center justify-center rounded-xl border border-teal-900/15 bg-white text-accent-900 shadow-2xs active:bg-accent-50 disabled:opacity-35 dark:border-teal-100/15 dark:bg-[#162120] dark:text-accent-200 dark:active:bg-[#243634]"
         >
           <Minus className="h-5 w-5" />
         </button>
@@ -47,7 +47,7 @@ export function StepperControl({
           onClick={onIncrement}
           disabled={disableIncrement}
           aria-label={`${label}を増やす`}
-          className="flex h-11 w-11 items-center justify-center rounded-xl border border-teal-900/15 bg-white text-teal-900 shadow-2xs active:bg-teal-50 disabled:opacity-35 dark:border-teal-100/15 dark:bg-[#162120] dark:text-teal-200 dark:active:bg-[#243634]"
+          className="flex h-11 w-11 items-center justify-center rounded-xl border border-teal-900/15 bg-white text-accent-900 shadow-2xs active:bg-accent-50 disabled:opacity-35 dark:border-teal-100/15 dark:bg-[#162120] dark:text-accent-200 dark:active:bg-[#243634]"
         >
           <Plus className="h-5 w-5" />
         </button>

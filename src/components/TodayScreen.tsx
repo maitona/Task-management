@@ -165,7 +165,7 @@ export function TodayScreen({
         <button
           type="button"
           onClick={onOpenCreate}
-          className="mt-4 inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-teal-700 px-5 text-sm font-bold text-white shadow-xs active:bg-teal-800 dark:bg-teal-600 dark:active:bg-teal-500"
+          className="mt-4 inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-accent-solid px-5 text-sm font-bold text-accent-fg shadow-xs active:bg-accent-solid-active"
         >
           <Plus className="h-4 w-4" />
           最初のタスクを追加
@@ -197,8 +197,8 @@ export function TodayScreen({
           aria-pressed={showCompleted}
           className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors ${
             showCompleted
-              ? 'border-teal-800 bg-teal-700 text-white shadow-2xs dark:border-teal-500 dark:bg-teal-600'
-              : 'border-teal-950/12 bg-white text-teal-950 active:bg-teal-50 dark:border-teal-100/12 dark:bg-[#162120] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
+              ? 'border-accent-solid-border bg-accent-solid text-accent-fg shadow-2xs'
+              : 'border-teal-950/12 bg-white text-teal-950 active:bg-accent-50 dark:border-teal-100/12 dark:bg-[#162120] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
           }`}
         >
           {showCompleted ? (
@@ -211,8 +211,8 @@ export function TodayScreen({
             <span
               className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
                 showCompleted
-                  ? 'bg-white/20 text-white'
-                  : 'bg-teal-50 text-teal-800 dark:bg-teal-900/50 dark:text-teal-200'
+                  ? 'bg-black/15 text-accent-fg dark:bg-black/20'
+                  : 'bg-accent-50 text-accent-800 dark:bg-accent-900/50 dark:text-accent-200'
               }`}
             >
               {completedItems.length}
@@ -223,12 +223,12 @@ export function TodayScreen({
 
       {/* Feedback Banner */}
       {statusMessage && (
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-teal-700/15 bg-teal-50 px-3.5 py-2.5 text-xs font-semibold text-teal-900 dark:border-teal-400/20 dark:bg-teal-950/60 dark:text-teal-200">
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-accent-700/15 bg-accent-50 px-3.5 py-2.5 text-xs font-semibold text-accent-900 dark:border-accent-400/20 dark:bg-accent-950/60 dark:text-accent-200">
           <span>{statusMessage}</span>
           <button
             type="button"
             onClick={() => setStatusMessage(null)}
-            className="shrink-0 text-[11px] font-bold text-teal-700 dark:text-teal-300"
+            className="shrink-0 text-[11px] font-bold text-accent-700 dark:text-accent-300"
           >
             閉じる
           </button>
@@ -238,7 +238,7 @@ export function TodayScreen({
       {/* Pending Tasks */}
       {pendingItems.length === 0 ? (
         <section className="rounded-2xl border border-teal-900/10 bg-white px-5 py-7 text-center shadow-xs dark:border-teal-100/10 dark:bg-[#162120]">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-teal-50 text-teal-700 dark:bg-teal-900/50 dark:text-teal-300">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-accent-50 text-accent-700 dark:bg-accent-900/50 dark:text-accent-300">
             <Sparkles className="h-6 w-6" />
           </div>
           <p className="mt-3 text-sm font-bold text-teal-950 dark:text-[#e8f0ee]">
@@ -271,7 +271,7 @@ export function TodayScreen({
                   type="button"
                   onClick={() => void handleToggleItem(item)}
                   aria-label={`「${item.task.name}」を完了にする`}
-                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-teal-700 active:bg-teal-50 dark:text-teal-400 dark:active:bg-[#243634]"
+                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-accent-700 active:bg-accent-50 dark:text-accent-400 dark:active:bg-[#243634]"
                 >
                   <Circle className="h-7 w-7" strokeWidth={2} />
                 </button>
@@ -315,7 +315,7 @@ export function TodayScreen({
                           <BellOff className="h-3 w-3" />
                         </span>
                       ) : item.task.notifyTime ? (
-                        <span className="inline-flex items-center gap-0.5 rounded-full bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-teal-800 dark:bg-teal-900/50 dark:text-teal-200">
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-accent-50 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-accent-800 dark:bg-accent-900/50 dark:text-accent-200">
                           <Bell className="h-3 w-3" />
                           {item.task.notifyTime}
                         </span>
@@ -360,9 +360,9 @@ export function TodayScreen({
                       type="button"
                       onClick={() => void handleToggleItem(item)}
                       aria-label={`「${item.task.name}」を未完了に戻す`}
-                      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-teal-700 active:bg-teal-50 dark:text-teal-400 dark:active:bg-[#243634]"
+                      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-accent-700 active:bg-accent-50 dark:text-accent-400 dark:active:bg-[#243634]"
                     >
-                      <span className="flex h-7 w-7 items-center justify-center rounded-full bg-teal-700 text-white dark:bg-teal-600">
+                      <span className="flex h-7 w-7 items-center justify-center rounded-full bg-accent-solid text-accent-fg">
                         <Check className="h-4 w-4" strokeWidth={3} />
                       </span>
                     </button>
@@ -381,7 +381,7 @@ export function TodayScreen({
                           {item.task.name}
                         </div>
                         <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#5c6b66] dark:text-[#94a8a3]">
-                          <span className="rounded-full bg-teal-50 px-2 py-0.5 font-semibold text-teal-800 dark:bg-teal-900/50 dark:text-teal-200">
+                          <span className="rounded-full bg-accent-50 px-2 py-0.5 font-semibold text-accent-800 dark:bg-accent-900/50 dark:text-accent-200">
                             {kindTag}
                           </span>
                           {genre && <span>{genre.name}</span>}
@@ -402,7 +402,7 @@ export function TodayScreen({
           type="button"
           onClick={() => setUnplannedOpen(true)}
           disabled={unplannedCandidates.length === 0}
-          className="flex min-h-13 w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-teal-700/35 bg-white px-4 text-sm font-bold text-teal-800 shadow-2xs active:bg-teal-50 disabled:opacity-45 dark:border-teal-400/35 dark:bg-[#162120] dark:text-teal-200 dark:active:bg-[#243634]"
+          className="flex min-h-13 w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-accent-700/35 bg-white px-4 text-sm font-bold text-accent-800 shadow-2xs active:bg-accent-50 disabled:opacity-45 dark:border-accent-400/35 dark:bg-[#162120] dark:text-accent-200 dark:active:bg-[#243634]"
         >
           <CheckCircle2 className="h-4 w-4" />
           <span>

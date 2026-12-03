@@ -11,6 +11,17 @@ export type MissedMode = 'carry' | 'drop';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
+export type AccentColorId =
+  | 'teal'
+  | 'lightgreen'
+  | 'sky'
+  | 'blue'
+  | 'purple'
+  | 'pink'
+  | 'orange'
+  | 'yellow'
+  | 'slate';
+
 export type AppIconId = 'classic' | 'leaf' | 'wave';
 
 export interface ScheduleSegment {
@@ -69,6 +80,7 @@ export interface Settings {
   workerToken: string;
   ntfyTopic: string;
   theme?: ThemeMode;
+  accentColor?: AccentColorId;
   appIcon?: AppIconId;
 }
 

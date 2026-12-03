@@ -6,6 +6,7 @@ import {
   serializeBackup,
 } from '../db/backup';
 import { DEFAULT_SETTINGS } from '../db/defaults';
+import { APP_ICON_OPTIONS, getAppIconOption, resolveAppIconId } from './appIcon';
 import { getAppVersionInfo, resolveEffectiveTheme } from './theme';
 
 describe('theme & app version utilities', () => {
@@ -59,6 +60,32 @@ describe('theme & app version utilities', () => {
     expect(parsedLegacy.ok).toBe(true);
     if (parsedLegacy.ok) {
       expect(parsedLegacy.backup.data.settings.theme).toBe('system');
+      expect(parsedLegacy.backup.data.settings.appIcon).toBe('classic');
+    }
+  });
+
+  it('resolves selectable app icons (classic / leaf / wave) and validates in backup', () => {
+    expect(APP_ICON_OPTIONS.map((o) => o.id)).toEqual(['classic', 'leaf', 'wave']);
+    expect(resolveAppIconId(undefined)).toBe('classic');
+    expect(resolveAppIconId('leaf')).toBe('leaf');
+    expect(resolveAppIconId('wave')).toBe('wave');
+    expect(getAppIconOption('leaf').svgPath).toBe('./icon-leaf.svg');
+    expect(getAppIconOption('wave').png192Path).toBe('./icon-wave-192.png');
+
+    const rawWave = serializeBackup({
+      app: BACKUP_APP_ID,
+      version: BACKUP_VERSION,
+      exportedAt: '2026-12-03T00:00:00.000Z',
+      data: {
+        genres: [],
+        tasks: [],
+        settings: { ...DEFAULT_SETTINGS, appIcon: 'wave' },
+      },
+    });
+    const parsedWave = parseAndValidateBackup(rawWave);
+    expect(parsedWave.ok).toBe(true);
+    if (parsedWave.ok) {
+      expect(parsedWave.backup.data.settings.appIcon).toBe('wave');
     }
   });
 });

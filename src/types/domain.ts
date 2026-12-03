@@ -11,6 +11,8 @@ export type MissedMode = 'carry' | 'drop';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
+export type AppIconId = 'classic' | 'leaf' | 'wave';
+
 export interface ScheduleSegment {
   /** Base anchor date for equal-interval calculation (YYYY-MM-DD) */
   anchorDate: DateString;
@@ -67,6 +69,7 @@ export interface Settings {
   workerToken: string;
   ntfyTopic: string;
   theme?: ThemeMode;
+  appIcon?: AppIconId;
 }
 
 export type OccurrenceStatus = 'scheduled' | 'done' | 'missed';

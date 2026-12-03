@@ -9,6 +9,7 @@ import { toDateString, type DayOccurrenceItem } from './logic';
 import { useAppData } from './store/AppDataContext';
 import type { DateString, Task, TaskKind } from './types/domain';
 import { formatJapaneseDate } from './utils/pwa';
+import { applyAppIconToDocument, getAppIconOption } from './utils/appIcon';
 import { applyThemeToDocument, getAppVersionInfo } from './utils/theme';
 
 type TabKey = 'today' | 'calendar' | 'settings';
@@ -38,6 +39,15 @@ export function App() {
   const todayLabel = formatJapaneseDate(new Date());
   const versionInfo = useMemo(() => getAppVersionInfo(), []);
   const themeMode = settings.theme ?? 'system';
+  const appIconOption = useMemo(
+    () => getAppIconOption(settings.appIcon),
+    [settings.appIcon],
+  );
+
+  // Sync favicon & apple-touch-icon whenever selected appIcon changes
+  useEffect(() => {
+    applyAppIconToDocument(appIconOption.id);
+  }, [appIconOption.id]);
 
   // Apply light / dark / system theme and react to OS appearance changes
   useEffect(() => {
@@ -91,7 +101,7 @@ export function App() {
         <div className="flex items-baseline justify-between">
           <div className="flex items-center gap-2">
             <img
-              src="./favicon.svg"
+              src={appIconOption.svgPath}
               alt="めぐり"
               className="h-7 w-7 rounded-lg shadow-xs"
             />

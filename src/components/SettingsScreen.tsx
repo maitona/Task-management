@@ -29,6 +29,7 @@ import {
 } from '../services/notificationSync';
 import { useAppData } from '../store/AppDataContext';
 import type { Genre, MissedMode, ShiftMode, ThemeMode } from '../types/domain';
+import { APP_ICON_OPTIONS, resolveAppIconId } from '../utils/appIcon';
 import { checkForAppUpdate, getAppVersionInfo } from '../utils/theme';
 import { createId, stepTimeString } from '../utils/time';
 
@@ -76,6 +77,7 @@ export function SettingsScreen() {
 
   const versionInfo = useMemo(() => getAppVersionInfo(), []);
   const currentTheme: ThemeMode = settings.theme ?? 'system';
+  const currentAppIcon = resolveAppIconId(settings.appIcon);
 
   // App update check state
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -340,12 +342,12 @@ export function SettingsScreen() {
 
   return (
     <div className="space-y-4">
-      {/* 0. Appearance / Theme */}
+      {/* 0. Appearance: Theme & App Icon */}
       <section className="rounded-2xl border border-teal-900/10 bg-white p-5 shadow-xs dark:border-teal-100/10 dark:bg-[#162120]">
         <div className="flex items-center gap-2">
           <Moon className="h-4 w-4 text-teal-700 dark:text-teal-400" />
           <h2 className="text-base font-bold text-teal-950 dark:text-[#e8f0ee]">
-            外観（テーマ）
+            外観（テーマ・アイコン）
           </h2>
         </div>
 
@@ -370,6 +372,46 @@ export function SettingsScreen() {
               </button>
             );
           })}
+        </div>
+
+        {/* App Icon Selector (Classic / Leaf / Wave) */}
+        <div className="mt-4 space-y-2 border-t border-teal-950/10 pt-4 dark:border-teal-100/10">
+          <div className="text-xs font-bold text-[#5c6b66] dark:text-[#94a8a3]">
+            アプリアイコン
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            {APP_ICON_OPTIONS.map((opt) => {
+              const selected = currentAppIcon === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => void updateSettings({ ...settings, appIcon: opt.id })}
+                  aria-pressed={selected}
+                  className={`relative flex flex-col items-center gap-1.5 rounded-xl border px-2 py-2.5 text-center transition-colors ${
+                    selected
+                      ? 'border-teal-700 bg-teal-50/90 text-teal-950 ring-2 ring-teal-700/25 dark:border-teal-400 dark:bg-teal-950/60 dark:text-[#e8f0ee] dark:ring-teal-400/25'
+                      : 'border-teal-950/12 bg-[#f7f6f2] text-teal-950 active:bg-teal-50 dark:border-teal-100/12 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]'
+                  }`}
+                >
+                  {selected && (
+                    <span className="absolute top-1.5 right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-teal-700 text-white dark:bg-teal-500 dark:text-[#0b1312]">
+                      <Check className="h-2.5 w-2.5" strokeWidth={3} />
+                    </span>
+                  )}
+                  <img
+                    src={opt.svgPath}
+                    alt={opt.label}
+                    className="h-12 w-12 rounded-xl shadow-xs"
+                  />
+                  <span className="text-[11px] font-bold leading-tight">{opt.label}</span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[11px] leading-relaxed text-[#5c6b66] dark:text-[#94a8a3]">
+            ※ アプリ内・ブラウザタブ・プッシュ通知のアイコンに反映されます（ホーム画面のアイコンは OS の仕様上、インストール時のアイコンが固定されます）。
+          </p>
         </div>
       </section>
 

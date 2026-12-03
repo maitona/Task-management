@@ -22,6 +22,37 @@ interface PushMessagePayload {
   tag?: string;
 }
 
+async function resolveNotificationIconPath(): Promise<string> {
+  try {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open('meguri-db');
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    const iconId = await new Promise<string | undefined>((resolve) => {
+      if (!db.objectStoreNames.contains('meta')) {
+        db.close();
+        resolve(undefined);
+        return;
+      }
+      const tx = db.transaction('meta', 'readonly');
+      const req = tx.objectStore('meta').get('settings');
+      req.onsuccess = () => {
+        const record = req.result as { value?: { appIcon?: string } } | undefined;
+        resolve(record?.value?.appIcon);
+      };
+      req.onerror = () => resolve(undefined);
+      tx.oncomplete = () => db.close();
+      tx.onerror = () => db.close();
+    });
+    if (iconId === 'leaf') return './icon-leaf-192.png';
+    if (iconId === 'wave') return './icon-wave-192.png';
+  } catch {
+    // Fallback to default icon
+  }
+  return './pwa-192x192.png';
+}
+
 self.addEventListener('push', (event) => {
   let title = 'めぐり';
   let body = '今日のタスクを確認しましょう';
@@ -42,13 +73,15 @@ self.addEventListener('push', (event) => {
   }
 
   event.waitUntil(
-    self.registration.showNotification(title, {
-      body,
-      icon: './pwa-192x192.png',
-      badge: './pwa-192x192.png',
-      tag,
-      data: { url },
-    }),
+    resolveNotificationIconPath().then((iconPath) =>
+      self.registration.showNotification(title, {
+        body,
+        icon: iconPath,
+        badge: iconPath,
+        tag,
+        data: { url },
+      }),
+    ),
   );
 });
 

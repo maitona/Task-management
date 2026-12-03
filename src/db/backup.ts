@@ -1,5 +1,6 @@
 import { parseDate } from '../logic/dateUtils';
 import type {
+  AppIconId,
   DateString,
   Genre,
   MissedMode,
@@ -45,6 +46,7 @@ const TASK_KINDS = new Set<TaskKind>(['recurring', 'single']);
 const SHIFT_MODES = new Set<ShiftMode>(['once', 'shift', 'ask']);
 const MISSED_MODES = new Set<MissedMode>(['carry', 'drop']);
 const THEME_MODES = new Set<ThemeMode>(['system', 'light', 'dark']);
+const APP_ICONS = new Set<AppIconId>(['classic', 'leaf', 'wave']);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -271,6 +273,12 @@ function validateSettings(raw: unknown): Settings | string {
     return 'テーマ設定（theme）が不正です。';
   }
 
+  const appIcon =
+    raw.appIcon === undefined ? (DEFAULT_SETTINGS.appIcon ?? 'classic') : raw.appIcon;
+  if (!APP_ICONS.has(appIcon as AppIconId)) {
+    return 'アイコン設定（appIcon）が不正です。';
+  }
+
   return {
     notifyTime,
     defaultShiftMode: defaultShiftMode as ShiftMode,
@@ -280,6 +288,7 @@ function validateSettings(raw: unknown): Settings | string {
     workerToken,
     ntfyTopic,
     theme: theme as ThemeMode,
+    appIcon: appIcon as AppIconId,
   };
 }
 

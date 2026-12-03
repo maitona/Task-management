@@ -30,6 +30,13 @@
             var meta = document.querySelector('meta[name="theme-color"]');
             if (meta) meta.setAttribute('content', '#0f1716');
           }
+          var icon = localStorage.getItem('meguri-icon');
+          if (icon === 'leaf' || icon === 'wave') {
+            var fav = document.querySelector('link[rel="icon"]');
+            if (fav) fav.setAttribute('href', './icon-' + icon + '.svg');
+            var apple = document.querySelector('link[rel="apple-touch-icon"]');
+            if (apple) apple.setAttribute('href', './icon-' + icon + '-180.png');
+          }
         } catch (_) {}
       })();
     </script>

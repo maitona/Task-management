@@ -59,6 +59,12 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: [
         'favicon.svg',
+        'icon-leaf.svg',
+        'icon-wave.svg',
+        'icon-leaf-180.png',
+        'icon-wave-180.png',
+        'icon-leaf-192.png',
+        'icon-wave-192.png',
         'apple-touch-icon-180x180.png',
         'pwa-192x192.png',
         'pwa-512x512.png',

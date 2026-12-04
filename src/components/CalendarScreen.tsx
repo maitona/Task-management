@@ -4,15 +4,20 @@ import {
   DragOverlay,
   MouseSensor,
   TouchSensor,
+  pointerWithin,
+  rectIntersection,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
   type DragStartEvent,
+  type Modifier,
 } from '@dnd-kit/core';
 import { Check, ChevronLeft, ChevronRight, Move, Plus, RotateCcw } from 'lucide-react';
 import {
   buildMonthCalendarGrid,
   clampSwipeOffset,
+  computeSnapCenterToCursorTransform,
   consumeHorizontalWheel,
   createHorizontalWheelState,
   decideSwipeMonthDelta,
@@ -54,6 +59,20 @@ interface CalendarScreenProps {
 const WEEKDAY_HEADERS = ['日', '月', '火', '水', '木', '金', '土'] as const;
 const SLIDE_ANIMATION_MS = 220;
 const CLICK_SUPPRESS_AFTER_SWIPE_MS = 250;
+
+const snapCenterToCursor: Modifier = (args) =>
+  computeSnapCenterToCursorTransform(args);
+
+const DRAG_OVERLAY_MODIFIERS: Modifier[] = [snapCenterToCursor];
+
+/**
+ * Prefer the cell directly under the finger / pointer so wide floating drag cards
+ * never accidentally drop onto an adjacent day.
+ */
+const pointerFirstCollisionDetection: CollisionDetection = (args) => {
+  const pointerCollisions = pointerWithin(args);
+  return pointerCollisions.length > 0 ? pointerCollisions : rectIntersection(args);
+};
 
 function formatJapaneseFullDay(dateStr: DateString): string {
   const { year, month, day } = parseDate(dateStr);
@@ -677,6 +696,7 @@ export function CalendarScreen({
   return (
     <DndContext
       sensors={sensors}
+      collisionDetection={pointerFirstCollisionDetection}
       onDragStart={handleDragStart}
       onDragEnd={(e) => void handleDragEnd(e)}
       onDragCancel={() => setActiveDragItem(null)}
@@ -734,16 +754,6 @@ export function CalendarScreen({
             })}
           </div>
         </section>
-
-        {/* Drag Active Guide Banner */}
-        {activeDragItem && (
-          <div className="flex items-center justify-center gap-1.5 rounded-xl bg-accent-solid px-3.5 py-2 text-xs font-bold text-accent-fg shadow-sm">
-            <Move className="h-3.5 w-3.5" />
-            <span>
-              「{activeDragItem.task.name}」を移動先の日付にドロップしてください
-            </span>
-          </div>
-        )}
 
         {/* 2. Month Calendar Card */}
         <section className="overflow-hidden rounded-2xl border border-teal-900/10 bg-white shadow-xs dark:border-teal-100/10 dark:bg-[#162120]">
@@ -928,8 +938,29 @@ export function CalendarScreen({
         )}
       </div>
 
+      {/* Floating Drag Active Guide Banner (fixed overlay so the calendar never shifts) */}
+      {activeDragItem && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed inset-x-0 z-40 mx-auto max-w-md px-4"
+          style={{ top: 'calc(max(env(safe-area-inset-top), 0.75rem) + 3.25rem)' }}
+        >
+          <div className="flex items-center justify-center gap-1.5 rounded-xl bg-accent-solid px-3.5 py-2 text-xs font-bold text-accent-fg shadow-md">
+            <Move className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">
+              「{activeDragItem.task.name}」を移動先の日付にドロップしてください
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Floating Drag Preview */}
-      <DragOverlay dropAnimation={null}>
+      <DragOverlay
+        dropAnimation={null}
+        modifiers={DRAG_OVERLAY_MODIFIERS}
+        style={{ width: 'max-content', height: 'auto' }}
+      >
         {activeDragItem ? (
           <div className="flex items-center gap-2 rounded-xl border border-accent-700/30 bg-white px-3 py-2 text-xs font-bold text-teal-950 shadow-xl dark:border-accent-400/35 dark:bg-[#1e2c2a] dark:text-[#e8f0ee]">
             <span

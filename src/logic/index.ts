@@ -5,5 +5,6 @@ export * from './today';
 export * from './mutations';
 export * from './calendarGrid';
 export * from './calendarSwipe';
+export * from './calendarDnd';
 export * from './occurrenceActions';
 export * from './notifications';

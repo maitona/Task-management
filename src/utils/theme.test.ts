@@ -6,9 +6,16 @@ import {
   serializeBackup,
 } from '../db/backup';
 import { DEFAULT_SETTINGS } from '../db/defaults';
-import { APP_ICON_OPTIONS, getAppIconOption, resolveAppIconId } from './appIcon';
+import {
+  APP_ICON_OPTIONS,
+  buildAppIconDataUrl,
+  buildAppIconSvg,
+  getAppIconOption,
+  resolveAppIconId,
+} from './appIcon';
 import {
   ACCENT_COLOR_OPTIONS,
+  getAccentColorOption,
   getAppVersionInfo,
   resolveAccentColor,
   resolveEffectiveTheme,
@@ -146,5 +153,26 @@ describe('theme & app version utilities', () => {
     if (parsedLegacy.ok) {
       expect(parsedLegacy.backup.data.settings.accentColor).toBe('teal');
     }
+  });
+
+  it('generates themed SVG icons and data URLs reflecting all 3 icons x 9 accent colors', () => {
+    for (const iconOpt of APP_ICON_OPTIONS) {
+      for (const accentOpt of ACCENT_COLOR_OPTIONS) {
+        const svg = buildAppIconSvg(iconOpt.id, accentOpt.id);
+        expect(svg).toContain('<svg ');
+        expect(svg).toContain(accentOpt.iconPalette.bgStart);
+        expect(svg).toContain(accentOpt.iconPalette.bgMid);
+        expect(svg).toContain(accentOpt.iconPalette.bgEnd);
+
+        const dataUrl = buildAppIconDataUrl(iconOpt.id, accentOpt.id);
+        expect(dataUrl.startsWith('data:image/svg+xml;charset=utf-8,')).toBe(true);
+      }
+    }
+
+    // Distinct accent colors produce distinct SVG output
+    expect(buildAppIconSvg('classic', 'sky')).not.toBe(
+      buildAppIconSvg('classic', 'pink'),
+    );
+    expect(getAccentColorOption('purple').iconPalette.bgMid).toBe('#9468f6');
   });
 });

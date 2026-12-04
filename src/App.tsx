@@ -25,7 +25,11 @@ import {
 import { useAppData } from './store/AppDataContext';
 import type { DateString, Task, TaskKind } from './types/domain';
 import { formatJapaneseDate } from './utils/pwa';
-import { applyAppIconToDocument, getAppIconOption } from './utils/appIcon';
+import {
+  applyAppIconToDocument,
+  buildAppIconDataUrl,
+  getAppIconOption,
+} from './utils/appIcon';
 import {
   applyAccentColorToDocument,
   applyThemeToDocument,
@@ -93,16 +97,20 @@ export function App() {
     () => getAppIconOption(settings.appIcon),
     [settings.appIcon],
   );
+  const appIconDataUrl = useMemo(
+    () => buildAppIconDataUrl(appIconOption.id, accentColor),
+    [appIconOption.id, accentColor],
+  );
 
   // Sync accent color theme whenever selected accentColor changes
   useEffect(() => {
     applyAccentColorToDocument(accentColor);
   }, [accentColor]);
 
-  // Sync favicon & apple-touch-icon whenever selected appIcon changes
+  // Sync favicon & apple-touch-icon whenever selected appIcon or accentColor changes
   useEffect(() => {
-    applyAppIconToDocument(appIconOption.id);
-  }, [appIconOption.id]);
+    applyAppIconToDocument(appIconOption.id, accentColor);
+  }, [appIconOption.id, accentColor]);
 
   // Apply light / dark / system theme and react to OS appearance changes
   useEffect(() => {
@@ -309,7 +317,7 @@ export function App() {
         <div className="flex items-baseline justify-between">
           <div className="flex items-center gap-2">
             <img
-              src={appIconOption.svgPath}
+              src={appIconDataUrl}
               alt="めぐり"
               className="h-7 w-7 rounded-lg shadow-xs"
             />

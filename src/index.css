@@ -21,27 +21,27 @@
 }
 
 @layer base {
-  /* Default Accent: Teal (グリーン・標準) */
+  /* Default Accent: Teal (ミント・標準) */
   :root {
     color-scheme: light;
     --bg-canvas: #f7f6f2;
     --bg-surface: #ffffff;
     --ink-primary: #1c2422;
     --ink-secondary: #5c6b66;
-    --accent-50: #f0fdfa;
-    --accent-100: #ccfbf1;
-    --accent-200: #99f6e4;
-    --accent-300: #5eead4;
-    --accent-400: #2dd4bf;
-    --accent-500: #14b8a6;
-    --accent-600: #0d9488;
-    --accent-700: #0f766e;
-    --accent-800: #115e59;
-    --accent-900: #134e4a;
-    --accent-950: #042f2e;
-    --accent-solid: var(--accent-700);
-    --accent-solid-active: var(--accent-800);
-    --accent-solid-border: var(--accent-800);
+    --accent-50: #edfdf9;
+    --accent-100: #ccf9ef;
+    --accent-200: #99f3e1;
+    --accent-300: #5ce8d0;
+    --accent-400: #28d4bb;
+    --accent-500: #12b8a5;
+    --accent-600: #0da393;
+    --accent-700: #0b8f83;
+    --accent-800: #0e726a;
+    --accent-900: #115a54;
+    --accent-950: #063532;
+    --accent-solid: var(--accent-600);
+    --accent-solid-active: var(--accent-700);
+    --accent-solid-border: var(--accent-700);
     --accent-fg: #ffffff;
     --accent-fg-muted: var(--accent-100);
   }
@@ -52,162 +52,186 @@
     --bg-surface: #162120;
     --ink-primary: #e8f0ee;
     --ink-secondary: #94a8a3;
-    --accent-solid: var(--accent-600);
-    --accent-solid-active: var(--accent-500);
-    --accent-solid-border: var(--accent-500);
+    --accent-solid: var(--accent-500);
+    --accent-solid-active: var(--accent-400);
+    --accent-solid-border: var(--accent-400);
   }
 
-  /* Light Green (ライトグリーン) */
+  /* Light Green (フレッシュ) */
   :root[data-accent="lightgreen"] {
-    --accent-50: #f4fce3;
-    --accent-100: #e4f7be;
-    --accent-200: #c9ee86;
-    --accent-300: #a5df4b;
-    --accent-400: #82c91e;
-    --accent-500: #66a80f;
-    --accent-600: #5c940d;
-    --accent-700: #4f820b;
-    --accent-800: #3e6709;
-    --accent-900: #32520b;
-    --accent-950: #1a2e05;
+    --accent-50: #effdf0;
+    --accent-100: #d8f9db;
+    --accent-200: #b2f2b9;
+    --accent-300: #7ee78b;
+    --accent-400: #52cc5c;
+    --accent-500: #3bb848;
+    --accent-600: #2ea13d;
+    --accent-700: #258534;
+    --accent-800: #1f6a2b;
+    --accent-900: #1b5625;
+    --accent-950: #0c3113;
   }
 
   :root.dark[data-accent="lightgreen"] {
-    --accent-solid: #66a80f;
-    --accent-solid-active: #74b816;
-    --accent-solid-border: #82c91e;
+    --accent-solid: #42be4f;
+    --accent-solid-active: #57cf64;
+    --accent-solid-border: #6edb79;
   }
 
-  /* Sky (水色) */
+  /* Sky (アクア) */
   :root[data-accent="sky"] {
-    --accent-50: #f0f9ff;
-    --accent-100: #e0f2fe;
-    --accent-200: #bae6fd;
-    --accent-300: #7dd3fc;
-    --accent-400: #38bdf8;
-    --accent-500: #0ea5e9;
-    --accent-600: #0284c7;
-    --accent-700: #0284c7;
-    --accent-800: #0369a1;
-    --accent-900: #075985;
-    --accent-950: #082f49;
+    --accent-50: #ecfbff;
+    --accent-100: #d4f5ff;
+    --accent-200: #a8ebff;
+    --accent-300: #6cdbff;
+    --accent-400: #38caf8;
+    --accent-500: #1ab5ea;
+    --accent-600: #0e9cd1;
+    --accent-700: #0b81b2;
+    --accent-800: #0f6991;
+    --accent-900: #135777;
+    --accent-950: #0a364c;
   }
 
   :root.dark[data-accent="sky"] {
-    --accent-solid: #0ea5e9;
-    --accent-solid-active: #38bdf8;
-    --accent-solid-border: #38bdf8;
+    --accent-solid: #1eb9ed;
+    --accent-solid-active: #47cbf7;
+    --accent-solid-border: #6cdbff;
   }
 
-  /* Blue (ブルー) */
+  /* Blue (クリアブルー) */
   :root[data-accent="blue"] {
-    --accent-50: #eff6ff;
-    --accent-100: #dbeafe;
-    --accent-200: #bfdbfe;
-    --accent-300: #93c5fd;
-    --accent-400: #60a5fa;
-    --accent-500: #3b82f6;
-    --accent-600: #2563eb;
-    --accent-700: #1d4ed8;
-    --accent-800: #1e40af;
-    --accent-900: #1e3a8a;
-    --accent-950: #172554;
+    --accent-50: #eef5ff;
+    --accent-100: #dbeaff;
+    --accent-200: #bdd9ff;
+    --accent-300: #90beff;
+    --accent-400: #669fff;
+    --accent-500: #4c82fb;
+    --accent-600: #3b6ef0;
+    --accent-700: #2f5bd6;
+    --accent-800: #294bae;
+    --accent-900: #26418b;
+    --accent-950: #182857;
   }
 
-  /* Purple (パープル) */
+  :root.dark[data-accent="blue"] {
+    --accent-solid: #4f84fc;
+    --accent-solid-active: #6b9aff;
+    --accent-solid-border: #8cb2ff;
+  }
+
+  /* Purple (ラベンダー) */
   :root[data-accent="purple"] {
-    --accent-50: #f5f3ff;
-    --accent-100: #ede9fe;
-    --accent-200: #ddd6fe;
-    --accent-300: #c4b5fd;
-    --accent-400: #a78bfa;
-    --accent-500: #8b5cf6;
-    --accent-600: #7c3aed;
-    --accent-700: #6d28d9;
-    --accent-800: #5b21b6;
-    --accent-900: #4c1d95;
-    --accent-950: #2e1065;
+    --accent-50: #f6f3ff;
+    --accent-100: #ece5ff;
+    --accent-200: #dcd0ff;
+    --accent-300: #c3adff;
+    --accent-400: #a888fc;
+    --accent-500: #9468f6;
+    --accent-600: #7f52e8;
+    --accent-700: #6c41cf;
+    --accent-800: #5a36ab;
+    --accent-900: #4a2e8b;
+    --accent-950: #2c1859;
   }
 
-  /* Pink (ピンク) */
+  :root.dark[data-accent="purple"] {
+    --accent-solid: #9267f5;
+    --accent-solid-active: #a682fa;
+    --accent-solid-border: #bda3fc;
+  }
+
+  /* Pink (シェルピンク) */
   :root[data-accent="pink"] {
-    --accent-50: #fdf2f8;
-    --accent-100: #fce7f3;
-    --accent-200: #fbcfe8;
-    --accent-300: #f9a8d4;
-    --accent-400: #f472b6;
-    --accent-500: #ec4899;
-    --accent-600: #db2777;
-    --accent-700: #be185d;
-    --accent-800: #9d174d;
-    --accent-900: #831843;
-    --accent-950: #500724;
+    --accent-50: #fff1f7;
+    --accent-100: #ffe3ef;
+    --accent-200: #ffc6df;
+    --accent-300: #ff9bc6;
+    --accent-400: #fb76b0;
+    --accent-500: #f25c9b;
+    --accent-600: #df4486;
+    --accent-700: #c23370;
+    --accent-800: #a12b5d;
+    --accent-900: #852750;
+    --accent-950: #50112d;
   }
 
-  /* Orange (オレンジ) */
+  :root.dark[data-accent="pink"] {
+    --accent-solid: #ef5b99;
+    --accent-solid-active: #f878ae;
+    --accent-solid-border: #ff99c3;
+  }
+
+  /* Orange (アプリコット) */
   :root[data-accent="orange"] {
-    --accent-50: #fff7ed;
-    --accent-100: #ffedd5;
-    --accent-200: #fed7aa;
-    --accent-300: #fdba74;
-    --accent-400: #fb923c;
-    --accent-500: #f97316;
-    --accent-600: #ea580c;
-    --accent-700: #c2410c;
-    --accent-800: #9a3412;
-    --accent-900: #7c2d12;
-    --accent-950: #431407;
+    --accent-50: #fff6ee;
+    --accent-100: #ffead7;
+    --accent-200: #ffd3ad;
+    --accent-300: #ffb478;
+    --accent-400: #fc944d;
+    --accent-500: #f47c34;
+    --accent-600: #e06622;
+    --accent-700: #c0521a;
+    --accent-800: #9c431b;
+    --accent-900: #7e381a;
+    --accent-950: #451b0b;
   }
 
-  /* Yellow (黄色) */
+  :root.dark[data-accent="orange"] {
+    --accent-solid: #f5813a;
+    --accent-solid-active: #fc995b;
+    --accent-solid-border: #ffb382;
+  }
+
+  /* Yellow (シトラス) */
   :root[data-accent="yellow"] {
-    --accent-50: #fefce8;
-    --accent-100: #fef9c3;
-    --accent-200: #fef08a;
-    --accent-300: #fde047;
-    --accent-400: #facc15;
-    --accent-500: #eab308;
-    --accent-600: #ca8a04;
-    --accent-700: #a16207;
-    --accent-800: #854d0e;
-    --accent-900: #713f12;
-    --accent-950: #422006;
-    --accent-solid: #eab308;
-    --accent-solid-active: #ca8a04;
-    --accent-solid-border: #ca8a04;
-    --accent-fg: #1c1917;
-    --accent-fg-muted: #44403c;
+    --accent-50: #fffde8;
+    --accent-100: #fff9c4;
+    --accent-200: #fff08c;
+    --accent-300: #ffe252;
+    --accent-400: #fcd232;
+    --accent-500: #f2c024;
+    --accent-600: #d69e10;
+    --accent-700: #ae790d;
+    --accent-800: #8c5e12;
+    --accent-900: #734d15;
+    --accent-950: #432908;
+    --accent-solid: #f5c531;
+    --accent-solid-active: #e3b019;
+    --accent-solid-border: #d69e10;
+    --accent-fg: #262015;
+    --accent-fg-muted: #4d4029;
   }
 
   :root.dark[data-accent="yellow"] {
-    --accent-solid: #facc15;
-    --accent-solid-active: #fde047;
-    --accent-solid-border: #fde047;
-    --accent-fg: #1c1917;
-    --accent-fg-muted: #44403c;
+    --accent-solid: #fbd043;
+    --accent-solid-active: #ffe06b;
+    --accent-solid-border: #ffe57f;
+    --accent-fg: #262015;
+    --accent-fg-muted: #4d4029;
   }
 
-  /* Slate (モノトーン) */
+  /* Slate (アイスグレー) */
   :root[data-accent="slate"] {
-    --accent-50: #f1f5f9;
-    --accent-100: #e2e8f0;
-    --accent-200: #cbd5e1;
-    --accent-300: #94a3b8;
-    --accent-400: #94a3b8;
-    --accent-500: #64748b;
-    --accent-600: #475569;
-    --accent-700: #334155;
-    --accent-800: #1e293b;
-    --accent-900: #0f172a;
-    --accent-950: #020617;
+    --accent-50: #f2f6fa;
+    --accent-100: #e3ecf4;
+    --accent-200: #cad9e8;
+    --accent-300: #a6bdd4;
+    --accent-400: #83a0bc;
+    --accent-500: #6b849e;
+    --accent-600: #566e87;
+    --accent-700: #455a70;
+    --accent-800: #384a5c;
+    --accent-900: #2e3d4c;
+    --accent-950: #1b2631;
   }
 
   :root.dark[data-accent="slate"] {
-    --accent-900: #334155;
-    --accent-950: #1e293b;
-    --accent-solid: #526071;
-    --accent-solid-active: #64748b;
-    --accent-solid-border: #94a3b8;
+    --accent-900: #354759;
+    --accent-950: #23303d;
+    --accent-solid: #6c86a1;
+    --accent-solid-active: #829cb8;
+    --accent-solid-border: #a3bad1;
   }
 
   html,

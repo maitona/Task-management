@@ -31,7 +31,11 @@ import {
 } from '../services/notificationSync';
 import { useAppData } from '../store/AppDataContext';
 import type { Genre, MissedMode, ShiftMode, ThemeMode } from '../types/domain';
-import { APP_ICON_OPTIONS, resolveAppIconId } from '../utils/appIcon';
+import {
+  APP_ICON_OPTIONS,
+  buildAppIconDataUrl,
+  resolveAppIconId,
+} from '../utils/appIcon';
 import {
   ACCENT_COLOR_OPTIONS,
   checkForAppUpdate,
@@ -430,12 +434,14 @@ export function SettingsScreen() {
                   }`}
                 >
                   <span
-                    className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full shadow-2xs"
-                    style={{ backgroundColor: opt.swatch }}
+                    className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full shadow-2xs ring-1 ring-black/5"
+                    style={{
+                      background: `linear-gradient(135deg, ${opt.swatchLight} 0%, ${opt.swatch} 100%)`,
+                    }}
                   >
                     {selected && (
                       <Check
-                        className={`h-3 w-3 ${opt.checkDark ? 'text-[#1c1917]' : 'text-white'}`}
+                        className={`h-3 w-3 ${opt.checkDark ? 'text-[#262015]' : 'text-white'}`}
                         strokeWidth={3}
                       />
                     )}
@@ -475,7 +481,7 @@ export function SettingsScreen() {
                     </span>
                   )}
                   <img
-                    src={opt.svgPath}
+                    src={buildAppIconDataUrl(opt.id, currentAccentColor)}
                     alt={opt.label}
                     className="h-12 w-12 rounded-xl shadow-xs"
                   />
@@ -485,7 +491,7 @@ export function SettingsScreen() {
             })}
           </div>
           <p className="text-[11px] leading-relaxed text-[#5c6b66] dark:text-[#94a8a3]">
-            ※ アプリ内・ブラウザタブ・プッシュ通知のアイコンに反映されます（ホーム画面のアイコンは OS の仕様上、インストール時のアイコンが固定されます）。
+            ※ アプリ内・ブラウザタブのアイコンにはテーマカラーも反映されます（プッシュ通知・ホーム画面のアイコンは OS の仕様上、固定配色となります）。
           </p>
         </div>
       </section>

@@ -626,14 +626,14 @@ export function TaskEditorSheet({
               {[
                 {
                   value: 'default' as const,
-                  label: '共通時刻',
+                  label: 'まとめのみ',
                   desc: `${settings.notifyTime}に通知`,
                   icon: Bell,
                 },
                 {
                   value: 'custom' as const,
-                  label: '個別時刻',
-                  desc: `${customNotifyTime}に通知`,
+                  label: '個別も通知',
+                  desc: `${settings.notifyTime}＋${customNotifyTime}`,
                   icon: Clock,
                 },
                 {
@@ -717,6 +717,11 @@ export function TaskEditorSheet({
                     );
                   })}
                 </div>
+                <p className="mt-2 text-[11px] leading-relaxed text-[#5c6b66] dark:text-[#94a8a3]">
+                  {customNotifyTime === settings.notifyTime
+                    ? `共通のまとめ通知（${settings.notifyTime}）と同じ時刻のため、1通にまとめて通知されます。`
+                    : `共通のまとめ通知（${settings.notifyTime}）に加えて、${customNotifyTime}にも個別通知します。`}
+                </p>
               </div>
             )}
           </div>

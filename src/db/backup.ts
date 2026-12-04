@@ -1,4 +1,5 @@
 import { parseDate } from '../logic/dateUtils';
+import { MAX_REMIND_COUNT } from '../logic/notifications';
 import type {
   AccentColorId,
   AppIconId,
@@ -240,6 +241,20 @@ function validateSettings(raw: unknown): Settings | string {
     return '通知時刻（notifyTime）は HH:MM 形式で指定してください。';
   }
 
+  let remindTimes: string[] = [];
+  if (raw.remindTimes !== undefined) {
+    if (!Array.isArray(raw.remindTimes)) {
+      return 'リマインド時刻（remindTimes）の形式が不正です。';
+    }
+    if (raw.remindTimes.length > MAX_REMIND_COUNT) {
+      return `リマインド回数は最大 ${MAX_REMIND_COUNT} 回までです。`;
+    }
+    if (!raw.remindTimes.every(isValidTimeString)) {
+      return 'リマインド時刻（remindTimes）は HH:MM 形式で指定してください。';
+    }
+    remindTimes = [...raw.remindTimes];
+  }
+
   const defaultShiftMode =
     raw.defaultShiftMode === undefined
       ? DEFAULT_SETTINGS.defaultShiftMode
@@ -301,6 +316,7 @@ function validateSettings(raw: unknown): Settings | string {
 
   return {
     notifyTime,
+    remindTimes,
     defaultShiftMode: defaultShiftMode as ShiftMode,
     defaultMissedMode: defaultMissedMode as MissedMode,
     notifyEnabled,
@@ -320,10 +336,15 @@ export async function exportBackup(
   const { tasks, genres, settings } = await loadAllData(database);
   const includeSecrets = options.includeNotificationSecrets ?? true;
 
+  const baseSettings: Settings = {
+    ...settings,
+    remindTimes: [...(settings.remindTimes ?? [])],
+  };
+
   const exportedSettings: Settings = includeSecrets
-    ? { ...settings }
+    ? baseSettings
     : {
-        ...settings,
+        ...baseSettings,
         workerUrl: '',
         workerToken: '',
         ntfyTopic: '',
@@ -467,7 +488,11 @@ export async function importBackup(
       }
       await database.meta.put({
         key: 'settings',
-        value: { ...DEFAULT_SETTINGS, ...backup.data.settings },
+        value: {
+          ...DEFAULT_SETTINGS,
+          ...backup.data.settings,
+          remindTimes: [...(backup.data.settings.remindTimes ?? [])],
+        },
       });
       await database.meta.put({
         key: 'initialized',

@@ -118,9 +118,13 @@ export async function getSettings(
 ): Promise<Settings> {
   const record = await database.meta.get('settings');
   if (record && record.key === 'settings') {
-    return { ...DEFAULT_SETTINGS, ...record.value };
+    return {
+      ...DEFAULT_SETTINGS,
+      ...record.value,
+      remindTimes: [...(record.value.remindTimes ?? DEFAULT_SETTINGS.remindTimes ?? [])],
+    };
   }
-  return { ...DEFAULT_SETTINGS };
+  return { ...DEFAULT_SETTINGS, remindTimes: [...(DEFAULT_SETTINGS.remindTimes ?? [])] };
 }
 
 export async function saveSettings(
@@ -129,6 +133,10 @@ export async function saveSettings(
 ): Promise<void> {
   await database.meta.put({
     key: 'settings',
-    value: { ...DEFAULT_SETTINGS, ...settings },
+    value: {
+      ...DEFAULT_SETTINGS,
+      ...settings,
+      remindTimes: [...(settings.remindTimes ?? DEFAULT_SETTINGS.remindTimes ?? [])],
+    },
   });
 }

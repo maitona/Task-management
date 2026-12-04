@@ -22,6 +22,7 @@ export const DEFAULT_GENRES: readonly Genre[] = [
 
 export const DEFAULT_SETTINGS: Settings = {
   notifyTime: '07:30',
+  remindTimes: [],
   defaultShiftMode: 'ask',
   defaultMissedMode: 'carry',
   notifyEnabled: false,

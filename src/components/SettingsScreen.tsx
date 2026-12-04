@@ -4,6 +4,7 @@ import {
   BellOff,
   BellRing,
   Check,
+  Clock,
   Download,
   Eye,
   EyeOff,
@@ -20,6 +21,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { downloadBackupJson, GENRE_COLOR_PALETTE, readBackupFile } from '../db';
+import { MAX_REMIND_COUNT, pickNextRemindTime } from '../logic';
 import {
   getExistingPushSubscription,
   isNotificationConfigured,
@@ -37,6 +39,7 @@ import {
   resolveAccentColor,
 } from '../utils/theme';
 import { createId, stepTimeString } from '../utils/time';
+import { StepperControl } from './StepperControl';
 
 const TIME_PRESETS = ['07:00', '07:30', '08:00', '21:00'] as const;
 
@@ -345,6 +348,30 @@ export function SettingsScreen() {
 
   const configured = isNotificationConfigured(settings);
   const webPushAvailable = isWebPushSupported();
+  const remindTimes = settings.remindTimes ?? [];
+
+  const handleRemindCountChange = (nextCount: number) => {
+    const clamped = Math.max(0, Math.min(MAX_REMIND_COUNT, nextCount));
+    let nextRemindTimes: string[];
+    if (clamped < remindTimes.length) {
+      nextRemindTimes = remindTimes.slice(0, clamped);
+    } else if (clamped > remindTimes.length) {
+      nextRemindTimes = [...remindTimes];
+      while (nextRemindTimes.length < clamped) {
+        nextRemindTimes.push(pickNextRemindTime(nextRemindTimes, settings.notifyTime));
+      }
+    } else {
+      return;
+    }
+    void updateSettings({ ...settings, remindTimes: nextRemindTimes });
+  };
+
+  const handleStepRemindTime = (index: number, deltaMinutes: number) => {
+    const nextRemindTimes = remindTimes.map((time, idx) =>
+      idx === index ? stepTimeString(time, deltaMinutes) : time,
+    );
+    void updateSettings({ ...settings, remindTimes: nextRemindTimes });
+  };
 
   return (
     <div className="space-y-4">
@@ -502,6 +529,9 @@ export function SettingsScreen() {
 
         {/* Time Stepper (15-min increments) */}
         <div className="mt-4 rounded-xl bg-[#f7f6f2] p-4 dark:bg-[#1e2c2a]">
+          <div className="mb-1 text-center text-[11px] font-bold text-[#5c6b66] dark:text-[#94a8a3]">
+            共通のまとめ通知時刻（その日の全タスク）
+          </div>
           <div className="text-center text-3xl font-bold tracking-wider tabular-nums text-teal-950 dark:text-[#e8f0ee]">
             {settings.notifyTime}
           </div>
@@ -547,6 +577,79 @@ export function SettingsScreen() {
               );
             })}
           </div>
+        </div>
+
+        {/* Uncompleted Task Reminders */}
+        <div className="mt-4 space-y-3 border-t border-teal-950/10 pt-4 dark:border-teal-100/10">
+          <div className="flex items-center gap-1.5">
+            <Clock className="h-3.5 w-3.5 text-accent-700 dark:text-accent-400" />
+            <span className="text-xs font-bold text-teal-950 dark:text-[#e8f0ee]">
+              未完了タスクのリマインド通知
+            </span>
+          </div>
+          <p className="text-[11px] leading-relaxed text-[#5c6b66] dark:text-[#94a8a3]">
+            その日にまだ終わっていないタスクを、個別時刻の前後にかかわらず設定した回数・時刻で再通知します（完了すると以降の通知から除外されます）。
+          </p>
+
+          <StepperControl
+            label="リマインド回数"
+            sublabel={`最大${MAX_REMIND_COUNT}回（0回でOFF）`}
+            valueDisplay={remindTimes.length === 0 ? 'OFF' : `${remindTimes.length}回`}
+            onDecrement={() => handleRemindCountChange(remindTimes.length - 1)}
+            onIncrement={() => handleRemindCountChange(remindTimes.length + 1)}
+            disableDecrement={remindTimes.length <= 0}
+            disableIncrement={remindTimes.length >= MAX_REMIND_COUNT}
+          />
+
+          {remindTimes.length > 0 && (
+            <div className="space-y-2">
+              {remindTimes.map((time, index) => {
+                const sameAsSummary = time === settings.notifyTime;
+                const duplicateRemind = remindTimes.some(
+                  (other, otherIdx) => otherIdx !== index && other === time,
+                );
+                return (
+                  <div
+                    key={`remind-slot-${index}`}
+                    className="rounded-xl border border-teal-950/10 bg-[#f7f6f2] p-3 dark:border-teal-100/12 dark:bg-[#1e2c2a]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[#5c6b66] dark:text-[#94a8a3]">
+                        {index + 1}回目
+                      </span>
+                      <span className="text-xl font-bold tracking-wider tabular-nums text-teal-950 dark:text-[#e8f0ee]">
+                        {time}
+                      </span>
+                    </div>
+                    <div className="mt-2 grid grid-cols-4 gap-1.5">
+                      {[
+                        { label: '-1時間', delta: -60 },
+                        { label: '-15分', delta: -15 },
+                        { label: '+15分', delta: 15 },
+                        { label: '+1時間', delta: 60 },
+                      ].map((btn) => (
+                        <button
+                          key={btn.label}
+                          type="button"
+                          onClick={() => handleStepRemindTime(index, btn.delta)}
+                          className="min-h-10 rounded-xl border border-teal-900/15 bg-white text-xs font-bold text-accent-900 shadow-2xs active:bg-accent-50 dark:border-teal-100/15 dark:bg-[#162120] dark:text-accent-200 dark:active:bg-[#243634]"
+                        >
+                          {btn.label}
+                        </button>
+                      ))}
+                    </div>
+                    {(sameAsSummary || duplicateRemind) && (
+                      <p className="mt-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                        {sameAsSummary
+                          ? '※ 共通のまとめ通知と同じ時刻のため、1通に統合されます。'
+                          : '※ 他のリマインドと同じ時刻のため、1通に統合されます。'}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Cloudflare Worker + Web Push Settings */}
@@ -685,7 +788,7 @@ export function SettingsScreen() {
           )}
 
           <p className="text-[11px] leading-relaxed text-[#5c6b66] dark:text-[#94a8a3]">
-            ※ 追加アプリ不要で「めぐり」から直接プッシュ通知が届きます。各タスク・予定の編集画面から個別の通知ON/OFFや時刻も設定できます（接続情報はこの端末内にのみ保存されます）。
+            ※ 追加アプリ不要で「めぐり」から直接プッシュ通知が届きます。共通時刻にその日の全タスクが届き、個別時刻を設定したタスクはその時刻にも追加通知されます（接続情報はこの端末内にのみ保存されます）。
           </p>
         </div>
       </section>

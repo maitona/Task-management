@@ -61,7 +61,7 @@ export interface Task {
   missedMode: MissedMode;
   /** Per-task notification toggle (defaults to true when omitted) */
   notifyEnabled?: boolean;
-  /** Optional per-task notification time (HH:MM in 15-min increments); null/undefined uses global Settings.notifyTime */
+  /** Optional per-task notification time (HH:MM in 15-min increments); also included in the global Settings.notifyTime summary */
   notifyTime?: string | null;
 }
 
@@ -73,6 +73,8 @@ export interface Genre {
 
 export interface Settings {
   notifyTime: string;
+  /** Daily reminder times (HH:MM in 15-min increments) for uncompleted tasks; length = reminder count (0..5) */
+  remindTimes?: string[];
   defaultShiftMode: ShiftMode;
   defaultMissedMode: MissedMode;
   notifyEnabled: boolean;

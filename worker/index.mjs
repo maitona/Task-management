@@ -1,5 +1,5 @@
 /**
- * めぐり（Meguri）まとめ通知用 Cloudflare Worker（Web Push 対応）
+ * めぐり（Meguri）まとめ通知用 Cloudflare Worker（Web Push 対応・無期限動的スケジュール）
  *
  * 必要なバインディング・シークレット（ソースコードには一切記載しないこと）:
  * - KV Namespace: MEGURI_KV
@@ -8,12 +8,14 @@
  * - Cron Trigger: 15分おき (wrangler.toml)
  */
 
+import { computeDayNotificationSlots } from './schedule.mjs';
 import { sendWebPushNotification, vapidPublicKeyFromJwk } from './webpush.mjs';
 
 const SCHEDULE_KEY = 'schedule';
 const SUBSCRIPTIONS_KEY = 'subscriptions';
 const LAST_SENT_DATE_KEY = 'lastSentDate';
 const LAST_SENT_SLOTS_KEY = 'lastSentSlots';
+const LAST_CRON_STATUS_KEY = 'lastCronStatus';
 const APP_URL = 'https://maitona.github.io/Task-management/';
 
 function corsHeaders(origin) {
@@ -33,6 +35,12 @@ function jsonResponse(body, status = 200, origin = '*') {
       ...corsHeaders(origin),
     },
   });
+}
+
+function resolveNotificationIconPath(appIcon) {
+  if (appIcon === 'leaf') return './icon-leaf-192.png';
+  if (appIcon === 'wave') return './icon-wave-192.png';
+  return './pwa-192x192.png';
 }
 
 export function constantTimeEqual(a, b) {
@@ -97,6 +105,34 @@ async function saveSubscriptions(env, subs) {
   await env.MEGURI_KV.put(SUBSCRIPTIONS_KEY, JSON.stringify(subs));
 }
 
+async function loadSchedule(env) {
+  const raw = await env.MEGURI_KV.get(SCHEDULE_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+async function loadLastCronStatus(env) {
+  const raw = await env.MEGURI_KV.get(LAST_CRON_STATUS_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+async function saveLastCronStatus(env, statusObj) {
+  try {
+    await env.MEGURI_KV.put(LAST_CRON_STATUS_KEY, JSON.stringify(statusObj));
+  } catch {
+    // Non-fatal diagnostic write
+  }
+}
+
 function isValidSubscription(sub) {
   return (
     sub &&
@@ -136,7 +172,7 @@ async function broadcastWebPush(env, payloadObj, fetchImpl = fetch) {
       sentCount++;
       kept.push(sub);
     } else if (!res.gone) {
-      // Keep subscription on transient errors; prune on 404/410 Gone
+      // Keep subscription on transient errors (429 / 5xx / network); prune only on 404/410 Gone
       kept.push(sub);
       lastError = res.error;
     } else {
@@ -190,6 +226,7 @@ export async function handleScheduled(env, now = new Date(), fetchImpl = fetch) 
   }
 
   const { date: todayJst, slot: currentSlot } = getJstDateAndSlot(now);
+  const hasDynamicTasks = Array.isArray(schedule.tasks);
   const hasSlots =
     schedule.slots &&
     typeof schedule.slots === 'object' &&
@@ -197,7 +234,22 @@ export async function handleScheduled(env, now = new Date(), fetchImpl = fetch) 
 
   let message = null;
 
-  if (hasSlots) {
+  if (hasDynamicTasks) {
+    // Dynamic live calculation: works indefinitely without reopening the app and carries over missed tasks automatically
+    const daySlots = computeDayNotificationSlots(
+      schedule.tasks,
+      schedule.notifyTime,
+      todayJst,
+      schedule.remindTimes ?? [],
+    );
+    if (Object.keys(daySlots).length === 0) {
+      return { sent: false, reason: 'no_tasks_today', todayJst, currentSlot };
+    }
+    message = daySlots[currentSlot];
+    if (!message || typeof message !== 'string') {
+      return { sent: false, reason: 'time_mismatch', todayJst, currentSlot };
+    }
+  } else if (hasSlots) {
     const daySlots = schedule.slots[todayJst];
     if (!daySlots || typeof daySlots !== 'object' || Object.keys(daySlots).length === 0) {
       return { sent: false, reason: 'no_tasks_today', todayJst, currentSlot };
@@ -223,7 +275,7 @@ export async function handleScheduled(env, now = new Date(), fetchImpl = fetch) 
     return { sent: false, reason: 'already_sent', todayJst, currentSlot };
   }
 
-  if (!hasSlots) {
+  if (!hasDynamicTasks && !hasSlots) {
     const lastSentDate = await env.MEGURI_KV.get(LAST_SENT_DATE_KEY);
     if (lastSentDate === todayJst) {
       return { sent: false, reason: 'already_sent', todayJst, currentSlot };
@@ -237,19 +289,34 @@ export async function handleScheduled(env, now = new Date(), fetchImpl = fetch) 
       body: message,
       url: APP_URL,
       tag: `meguri-${todayJst}-${currentSlot}`,
+      icon: resolveNotificationIconPath(schedule.appIcon),
     },
     fetchImpl,
   );
 
   if (!pushRes.ok) {
+    await saveLastCronStatus(env, {
+      ok: false,
+      at: now.toISOString(),
+      todayJst,
+      slot: currentSlot,
+      error: pushRes.error,
+    });
     return { sent: false, reason: 'push_failed', error: pushRes.error };
   }
 
   const nextSentSlots = [...todaySentSlots, slotKey];
   await env.MEGURI_KV.put(LAST_SENT_SLOTS_KEY, JSON.stringify(nextSentSlots));
-  if (!hasSlots) {
+  if (!hasDynamicTasks && !hasSlots) {
     await env.MEGURI_KV.put(LAST_SENT_DATE_KEY, todayJst);
   }
+  await saveLastCronStatus(env, {
+    ok: true,
+    at: now.toISOString(),
+    todayJst,
+    slot: currentSlot,
+    sentCount: pushRes.sentCount,
+  });
   return { sent: true, todayJst, currentSlot, message, sentCount: pushRes.sentCount };
 }
 
@@ -264,11 +331,38 @@ export default {
     const url = new URL(request.url);
 
     if (request.method === 'GET' && url.pathname === '/health') {
-      return jsonResponse({ ok: true, service: 'meguri-notify', mode: 'web-push' }, 200, origin);
+      return jsonResponse(
+        { ok: true, service: 'meguri-notify', mode: 'web-push-dynamic' },
+        200,
+        origin,
+      );
     }
 
     if (!isAuthorized(request, env)) {
       return jsonResponse({ error: 'Unauthorized' }, 401, origin);
+    }
+
+    if (request.method === 'GET' && url.pathname === '/status') {
+      const [schedule, subs, lastCronStatus] = await Promise.all([
+        loadSchedule(env),
+        loadSubscriptions(env),
+        loadLastCronStatus(env),
+      ]);
+      return jsonResponse(
+        {
+          ok: true,
+          dynamicSchedule: Array.isArray(schedule?.tasks),
+          enabled: Boolean(schedule?.enabled),
+          notifyTime: typeof schedule?.notifyTime === 'string' ? schedule.notifyTime : null,
+          remindCount: Array.isArray(schedule?.remindTimes) ? schedule.remindTimes.length : 0,
+          taskCount: Array.isArray(schedule?.tasks) ? schedule.tasks.length : 0,
+          subscriptionCount: subs.length,
+          updatedAt: typeof schedule?.updatedAt === 'string' ? schedule.updatedAt : null,
+          lastCronStatus,
+        },
+        200,
+        origin,
+      );
     }
 
     if (request.method === 'GET' && url.pathname === '/vapid-public-key') {
@@ -348,26 +442,31 @@ export default {
         typeof body?.days !== 'object' ||
         body.days === null ||
         (body.slots !== undefined &&
-          (typeof body.slots !== 'object' || body.slots === null || Array.isArray(body.slots)))
+          (typeof body.slots !== 'object' || body.slots === null || Array.isArray(body.slots))) ||
+        (body.tasks !== undefined && !Array.isArray(body.tasks)) ||
+        (body.remindTimes !== undefined && !Array.isArray(body.remindTimes))
       ) {
         return jsonResponse({ error: 'Invalid sync payload' }, 400, origin);
       }
 
       await env.MEGURI_KV.put(SCHEDULE_KEY, JSON.stringify(body));
+      const dynamicSchedule = Array.isArray(body.tasks);
       const dayCount =
         body.slots && typeof body.slots === 'object'
           ? Object.keys(body.slots).length
           : Object.keys(body.days).length;
-      return jsonResponse({ ok: true, dayCount }, 200, origin);
+      return jsonResponse({ ok: true, dayCount, dynamicSchedule }, 200, origin);
     }
 
     if (url.pathname === '/test') {
       const notifyTime =
         typeof body?.notifyTime === 'string' ? body.notifyTime : '07:30';
+      const schedule = await loadSchedule(env);
       const pushRes = await broadcastWebPush(env, {
         title: 'めぐり（テスト通知）',
         body: `テスト通知です！タスクがある日は ${notifyTime} にまとめ通知が届きます。`,
         url: APP_URL,
+        icon: resolveNotificationIconPath(body?.appIcon ?? schedule?.appIcon),
       });
 
       if (!pushRes.ok) {

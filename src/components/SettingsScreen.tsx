@@ -23,11 +23,13 @@ import {
 import { downloadBackupJson, GENRE_COLOR_PALETTE, readBackupFile } from '../db';
 import { MAX_REMIND_COUNT, pickNextRemindTime } from '../logic';
 import {
+  fetchWorkerStatus,
   getExistingPushSubscription,
   isNotificationConfigured,
   isWebPushSupported,
   subscribeDeviceForWebPush,
   unsubscribeDeviceForWebPush,
+  type WorkerStatusResult,
 } from '../services/notificationSync';
 import { useAppData } from '../store/AppDataContext';
 import type { Genre, MissedMode, ShiftMode, ThemeMode } from '../types/domain';
@@ -101,6 +103,7 @@ export function SettingsScreen() {
   const [workerTokenDraft, setWorkerTokenDraft] = useState(settings.workerToken);
   const [showToken, setShowToken] = useState(false);
   const [deviceSubscribed, setDeviceSubscribed] = useState(false);
+  const [workerStatus, setWorkerStatus] = useState<WorkerStatusResult | null>(null);
   const [notifyBusy, setNotifyBusy] = useState(false);
   const [notifyFeedback, setNotifyFeedback] = useState<{
     type: 'success' | 'error';
@@ -117,6 +120,22 @@ export function SettingsScreen() {
       setDeviceSubscribed(sub !== null);
     });
   }, []);
+
+  useEffect(() => {
+    if (!isNotificationConfigured(settings)) {
+      setWorkerStatus(null);
+      return;
+    }
+    let cancelled = false;
+    void fetchWorkerStatus(settings).then((res) => {
+      if (!cancelled) {
+        setWorkerStatus(res);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [settings.workerUrl, settings.workerToken, syncState.lastSyncedAt]);
 
   // Genre editor state
   const [editingGenreId, setEditingGenreId] = useState<string | null>(null);
@@ -176,10 +195,13 @@ export function SettingsScreen() {
 
       setDeviceSubscribed(true);
       const syncRes = await syncNow(next);
+      void fetchWorkerStatus(next).then(setWorkerStatus);
       if (syncRes.ok) {
         setNotifyFeedback({
           type: 'success',
-          text: `この端末の通知を有効化し、今後60日分（${syncRes.dayCount}日分）を同期しました！テスト通知をお試しください。`,
+          text: syncRes.dynamicSchedule
+            ? 'この端末の通知を有効化し、自動スケジュール（無期限・自動繰り越し対応）を同期しました！テスト通知をお試しください。'
+            : `この端末の通知を有効化し、今後60日分（${syncRes.dayCount}日分）を同期しました！テスト通知をお試しください。`,
         });
       } else {
         setNotifyFeedback({ type: 'error', text: syncRes.error });
@@ -193,9 +215,13 @@ export function SettingsScreen() {
     setNotifyBusy(true);
     setNotifyFeedback(null);
     try {
-      const res = await unsubscribeDeviceForWebPush(buildDraftSettings());
+      const next = buildDraftSettings();
+      const res = await unsubscribeDeviceForWebPush(next);
       if (res.ok) {
         setDeviceSubscribed(false);
+        if (isNotificationConfigured(next)) {
+          void fetchWorkerStatus(next).then(setWorkerStatus);
+        }
         setNotifyFeedback({
           type: 'success',
           text: 'この端末への通知登録を解除しました。',
@@ -222,10 +248,13 @@ export function SettingsScreen() {
         return;
       }
       const res = await syncNow(next);
+      void fetchWorkerStatus(next).then(setWorkerStatus);
       if (res.ok) {
         setNotifyFeedback({
           type: 'success',
-          text: `保存して同期しました（今後60日分のうち ${res.dayCount}日分に通知予定）。`,
+          text: res.dynamicSchedule
+            ? '保存して同期しました（アプリを開かなくても自動で毎日計算・通知されます）。'
+            : `保存して同期しました（今後60日分のうち ${res.dayCount}日分に通知予定）。※無期限の自動計算を使うには Worker を再デプロイしてください。`,
         });
       } else {
         setNotifyFeedback({ type: 'error', text: res.error });
@@ -755,7 +784,7 @@ export function SettingsScreen() {
                 className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-teal-900/15 bg-[#f7f6f2] px-3 text-xs font-bold text-teal-950 active:bg-accent-50 disabled:opacity-50 dark:border-teal-100/15 dark:bg-[#1e2c2a] dark:text-[#e8f0ee] dark:active:bg-[#243634]"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${notifyBusy ? 'animate-spin' : ''}`} />
-                60日分を同期
+                今すぐ同期
               </button>
               <button
                 type="button"
@@ -780,6 +809,45 @@ export function SettingsScreen() {
               </button>
             )}
           </div>
+
+          {workerStatus?.ok && workerStatus.legacyWorker && (
+            <p className="rounded-xl bg-amber-50 px-3.5 py-2.5 text-[11px] font-medium leading-relaxed text-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+              ※ Cloudflare Worker が旧バージョンのため、60日先までの固定予定で動作しています。`worker` フォルダで再デプロイすると、アプリを開かなくても無期限・自動繰り越しで通知されるようになります。
+            </p>
+          )}
+
+          {workerStatus?.ok && !workerStatus.legacyWorker && (
+            <div className="space-y-1 rounded-xl bg-[#f7f6f2] px-3.5 py-2.5 text-[11px] leading-relaxed text-[#4b5a55] dark:bg-[#1e2c2a] dark:text-[#94a8a3]">
+              <div className="flex flex-wrap items-center justify-between gap-1 font-semibold text-teal-950 dark:text-[#e8f0ee]">
+                <span>
+                  {workerStatus.dynamicSchedule
+                    ? 'サーバー側：無期限の自動計算が有効'
+                    : 'サーバー側：初回同期待ち（「今すぐ同期」を押してください）'}
+                </span>
+                <span className="tabular-nums text-[10px] text-[#5c6b66] dark:text-[#94a8a3]">
+                  登録端末 {workerStatus.subscriptionCount}台
+                </span>
+              </div>
+              {workerStatus.subscriptionCount === 0 && (
+                <p className="font-medium text-amber-700 dark:text-amber-300">
+                  ※ サーバーに通知先端末が登録されていません。「この端末で通知を有効化」を押してください。
+                </p>
+              )}
+              {workerStatus.lastCronStatus && (
+                <p
+                  className={
+                    workerStatus.lastCronStatus.ok
+                      ? 'text-[#5c6b66] dark:text-[#94a8a3]'
+                      : 'font-medium text-red-700 dark:text-red-300'
+                  }
+                >
+                  {workerStatus.lastCronStatus.ok
+                    ? `最終自動送信：${workerStatus.lastCronStatus.todayJst} ${workerStatus.lastCronStatus.slot}（${workerStatus.lastCronStatus.sentCount ?? 1}台へ送信済）`
+                    : `直近の送信エラー（${workerStatus.lastCronStatus.todayJst} ${workerStatus.lastCronStatus.slot}）：${workerStatus.lastCronStatus.error ?? '不明なエラー'}`}
+                </p>
+              )}
+            </div>
+          )}
 
           {(notifyFeedback || syncState.error) && (
             <p

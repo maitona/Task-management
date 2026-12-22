@@ -19,7 +19,9 @@ import {
   saveSettings,
   type ExportBackupOptions,
 } from '../db';
+import { toDateString } from '../logic';
 import {
+  ensurePushSubscriptionSynced,
   isNotificationConfigured,
   sendTestNotification,
   syncNotificationsToWorker,
@@ -76,6 +78,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   // Refs keep latest snapshots available for background sync without stale closures
   const tasksRef = useRef<Task[]>([]);
   const settingsRef = useRef<Settings>(DEFAULT_SETTINGS);
+  const lastAutoSyncRef = useRef<{ timeMs: number; date: string }>({
+    timeMs: 0,
+    date: '',
+  });
   tasksRef.current = tasks;
   settingsRef.current = settings;
 
@@ -91,6 +97,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       setSyncState((prev) => ({ ...prev, status: 'syncing', error: null }));
       const result = await syncNotificationsToWorker(nextTasks, nextSettings);
       if (result.ok) {
+        lastAutoSyncRef.current = {
+          timeMs: Date.now(),
+          date: toDateString(new Date()),
+        };
         setSyncState({
           status: 'synced',
           lastSyncedAt: result.syncedAt,
@@ -119,6 +129,17 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     [runSync],
   );
 
+  const refreshNotificationHealth = useCallback(
+    async (nextTasks: readonly Task[], nextSettings: Settings) => {
+      if (!isNotificationConfigured(nextSettings)) {
+        return;
+      }
+      await ensurePushSubscriptionSynced(nextSettings);
+      await runSync(nextTasks, nextSettings);
+    },
+    [runSync],
+  );
+
   const reload = useCallback(async () => {
     try {
       const snapshot = await loadAllData();
@@ -129,15 +150,44 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       settingsRef.current = snapshot.settings;
       setError(null);
       setReady(true);
+
+      // Keep push subscription & Worker schedule fresh automatically on app launch
+      if (isNotificationConfigured(snapshot.settings)) {
+        void refreshNotificationHealth(snapshot.tasks, snapshot.settings);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'データの読み込みに失敗しました。');
       setReady(true);
     }
-  }, []);
+  }, [refreshNotificationHealth]);
 
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  // Re-verify subscription and sync quietly when returning to foreground after a gap or day rollover
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const AUTO_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return;
+      const currentSettings = settingsRef.current;
+      if (!isNotificationConfigured(currentSettings)) return;
+
+      const now = Date.now();
+      const today = toDateString(new Date());
+      const { timeMs, date } = lastAutoSyncRef.current;
+      if (date !== today || now - timeMs >= AUTO_REFRESH_INTERVAL_MS) {
+        void refreshNotificationHealth(tasksRef.current, currentSettings);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [refreshNotificationHealth]);
 
   const saveTaskAction = useCallback(
     async (task: Task) => {

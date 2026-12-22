@@ -2,7 +2,7 @@ import { buildNotificationSyncPayload, toDateString } from '../logic';
 import type { DateString, Settings, Task } from '../types/domain';
 
 export type SyncResult =
-  | { ok: true; dayCount: number; syncedAt: string }
+  | { ok: true; dayCount: number; syncedAt: string; dynamicSchedule?: boolean }
   | { ok: false; error: string };
 
 export type TestNotificationResult =
@@ -11,6 +11,31 @@ export type TestNotificationResult =
 
 export type SubscribeResult =
   | { ok: true; subscriptionCount: number }
+  | { ok: false; error: string };
+
+export interface WorkerLastCronStatus {
+  ok: boolean;
+  at: string;
+  todayJst: string;
+  slot: string;
+  sentCount?: number;
+  error?: string;
+}
+
+export type WorkerStatusResult =
+  | {
+      ok: true;
+      legacyWorker: false;
+      dynamicSchedule: boolean;
+      enabled: boolean;
+      notifyTime: string | null;
+      remindCount: number;
+      taskCount: number;
+      subscriptionCount: number;
+      updatedAt: string | null;
+      lastCronStatus: WorkerLastCronStatus | null;
+    }
+  | { ok: true; legacyWorker: true }
   | { ok: false; error: string };
 
 export function normalizeWorkerUrl(url: string): string {
@@ -246,15 +271,121 @@ export async function syncNotificationsToWorker(
       return { ok: false, error: await parseErrorMessage(response) };
     }
 
+    const resBody = (await response.json().catch(() => ({}))) as {
+      dynamicSchedule?: boolean;
+    };
+
     return {
       ok: true,
       dayCount: Object.keys(payload.slots).length,
       syncedAt,
+      dynamicSchedule: resBody.dynamicSchedule === true,
     };
   } catch {
     return {
       ok: false,
       error: 'Worker に接続できませんでした。URL や通信状態を確認してください。',
+    };
+  }
+}
+
+/**
+ * Quietly verifies that this device's Web Push subscription exists and is registered
+ * on the Worker. Only acts when notifications are enabled and permission is already granted
+ * (never triggers a permission prompt unexpectedly on launch).
+ */
+export async function ensurePushSubscriptionSynced(
+  settings: Settings,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ ok: boolean; repaired?: boolean }> {
+  if (
+    !settings.notifyEnabled ||
+    !isNotificationConfigured(settings) ||
+    !isWebPushSupported() ||
+    Notification.permission !== 'granted'
+  ) {
+    return { ok: false };
+  }
+
+  const baseUrl = normalizeWorkerUrl(settings.workerUrl);
+  const token = settings.workerToken.trim();
+
+  try {
+    const existing = await getExistingPushSubscription();
+    if (existing) {
+      const subJson = existing.toJSON();
+      if (subJson.endpoint && subJson.keys?.p256dh && subJson.keys?.auth) {
+        const res = await fetchImpl(`${baseUrl}/subscribe`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            endpoint: subJson.endpoint,
+            keys: subJson.keys,
+          }),
+        });
+        return { ok: res.ok };
+      }
+    }
+
+    // Permission is granted, but the browser lost the subscription -> silently re-subscribe
+    const resub = await subscribeDeviceForWebPush(settings, fetchImpl);
+    return { ok: resub.ok, repaired: resub.ok };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export async function fetchWorkerStatus(
+  settings: Settings,
+  fetchImpl: typeof fetch = fetch,
+): Promise<WorkerStatusResult> {
+  if (!isValidWorkerUrl(settings.workerUrl) || !settings.workerToken.trim()) {
+    return { ok: false, error: 'Worker URL と認証トークンが未設定です。' };
+  }
+
+  const baseUrl = normalizeWorkerUrl(settings.workerUrl);
+  try {
+    const response = await fetchImpl(`${baseUrl}/status`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${settings.workerToken.trim()}`,
+      },
+    });
+    if (response.status === 404) {
+      return { ok: true, legacyWorker: true };
+    }
+    if (!response.ok) {
+      return { ok: false, error: await parseErrorMessage(response) };
+    }
+    const data = (await response.json()) as {
+      dynamicSchedule?: boolean;
+      enabled?: boolean;
+      notifyTime?: string | null;
+      remindCount?: number;
+      taskCount?: number;
+      subscriptionCount?: number;
+      updatedAt?: string | null;
+      lastCronStatus?: WorkerLastCronStatus | null;
+    };
+    return {
+      ok: true,
+      legacyWorker: false,
+      dynamicSchedule: Boolean(data.dynamicSchedule),
+      enabled: Boolean(data.enabled),
+      notifyTime: data.notifyTime ?? null,
+      remindCount: data.remindCount ?? 0,
+      taskCount: data.taskCount ?? 0,
+      subscriptionCount: data.subscriptionCount ?? 0,
+      updatedAt: data.updatedAt ?? null,
+      lastCronStatus: data.lastCronStatus ?? null,
+    };
+  } catch {
+    return {
+      ok: false,
+      error: 'Worker の状態を確認できませんでした。通信状態を確認してください。',
     };
   }
 }
@@ -284,6 +415,7 @@ export async function sendTestNotification(
       },
       body: JSON.stringify({
         notifyTime: settings.notifyTime,
+        appIcon: settings.appIcon ?? 'classic',
       }),
     });
 

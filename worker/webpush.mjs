@@ -236,8 +236,8 @@ export async function sendWebPushNotification(
   const res = await fetchImpl(subscription.endpoint, {
     method: 'POST',
     headers: {
-      TTL: '86400',
-      Urgency: 'normal',
+      TTL: '43200',
+      Urgency: 'high',
       'Content-Type': 'application/octet-stream',
       'Content-Encoding': 'aes128gcm',
       Authorization: authHeader,

@@ -1,14 +1,25 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../db/defaults';
-import { createTask } from '../logic';
+import {
+  buildNotificationSlotsMap,
+  buildNotificationSyncPayload,
+  completeTaskOnDate,
+  createSingleTask,
+  createTask,
+  deleteOccurrenceOnce,
+  moveOccurrenceOnce,
+} from '../logic';
 import {
   base64UrlToUint8Array,
+  fetchWorkerStatus,
   isNotificationConfigured,
   sendTestNotification,
   syncNotificationsToWorker,
 } from './notificationSync';
 // @ts-expect-error Worker is a plain ESM .mjs file outside tsconfig.app.json
 import worker, { getJstDateAndSlot, handleScheduled } from '../../worker/index.mjs';
+// @ts-expect-error Worker schedule helper is a plain ESM .mjs file outside tsconfig.app.json
+import { computeDayNotificationSlots } from '../../worker/schedule.mjs';
 import {
   base64UrlDecode,
   base64UrlEncode,
@@ -456,5 +467,190 @@ describe('Cloudflare Worker Web Push (worker/index.mjs)', () => {
     );
     expect(rNightDup).toMatchObject({ sent: false, reason: 'already_sent' });
     expect(pushFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('computes notifications dynamically on Worker indefinitely (beyond 60 days) with automatic daily carry-over and high urgency', async () => {
+    const kv = createMockKv();
+    const vapidJwk = await generateTestVapidJwk();
+    const env = { MEGURI_KV: kv, AUTH_TOKEN: 'super-secret', VAPID_JWK: vapidJwk };
+
+    const { subscription } = await generateTestSubscription();
+    await worker.fetch(
+      new Request('https://worker.example/subscribe', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer super-secret',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(subscription),
+      }),
+      env,
+    );
+
+    let recurringCarry = createTask({
+      id: 't-carry',
+      name: 'ゴミ出し',
+      genreId: 'g1',
+      count: 1,
+      periodLength: 5,
+      periodUnit: 'day',
+      startDate: '2026-12-02',
+      shiftMode: 'ask',
+      missedMode: 'carry',
+      notifyEnabled: true,
+      notifyTime: '20:00',
+    });
+    recurringCarry = deleteOccurrenceOnce(recurringCarry, '2026-12-07');
+
+    let movedMonthly = createTask({
+      id: 't-month',
+      name: 'フィルター掃除',
+      genreId: 'g1',
+      count: 1,
+      periodLength: 1,
+      periodUnit: 'month',
+      startDate: '2026-12-02',
+      shiftMode: 'once',
+      missedMode: 'drop',
+    });
+    movedMonthly = moveOccurrenceOnce(movedMonthly, '2027-01-02', '2027-01-03');
+
+    const singleCarry = createSingleTask({
+      id: 't-single',
+      name: '書類提出',
+      genreId: 'g2',
+      date: '2026-12-02',
+      missedMode: 'carry',
+    });
+
+    const completedSingle = completeTaskOnDate(
+      createSingleTask({
+        id: 't-done-single',
+        name: '完了済み予定',
+        genreId: 'g2',
+        date: '2026-12-02',
+        missedMode: 'carry',
+      }),
+      '2026-12-02',
+      'once',
+    );
+
+    const mutedTask = createTask({
+      id: 't-muted',
+      name: 'ミュートタスク',
+      genreId: 'g1',
+      count: 1,
+      periodLength: 1,
+      periodUnit: 'day',
+      startDate: '2026-12-02',
+      shiftMode: 'once',
+      missedMode: 'drop',
+      notifyEnabled: false,
+    });
+
+    const allTasks = [
+      recurringCarry,
+      movedMonthly,
+      singleCarry,
+      completedSingle,
+      mutedTask,
+    ];
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      notifyEnabled: true,
+      notifyTime: '07:30',
+      remindTimes: ['12:00', '20:00'],
+      appIcon: 'leaf' as const,
+      workerUrl: 'https://worker.example',
+      workerToken: 'super-secret',
+    };
+
+    // Cross-check parity between Worker dynamic calculator and frontend logic across multiple dates
+    for (const checkDate of ['2026-12-02', '2026-12-03', '2026-12-07', '2027-01-03', '2027-06-20']) {
+      const feSlots =
+        buildNotificationSlotsMap(allTasks, '07:30', checkDate, 1, ['12:00', '20:00'])[
+          checkDate
+        ] ?? {};
+      const workerSlots = computeDayNotificationSlots(
+        allTasks,
+        '07:30',
+        checkDate,
+        ['12:00', '20:00'],
+      );
+      expect(workerSlots).toEqual(feSlots);
+    }
+
+    // Sync ONCE on 2026-12-02 (simulate never opening the app again!)
+    const payload = buildNotificationSyncPayload(allTasks, settings, '2026-12-02');
+    const syncRes = await worker.fetch(
+      new Request('https://worker.example/sync', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer super-secret',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      }),
+      env,
+    );
+    expect(syncRes.status).toBe(200);
+    expect(await syncRes.json()).toMatchObject({ ok: true, dynamicSchedule: true });
+
+    const pushFetch = vi.fn(async () => new Response('', { status: 201 }));
+
+    // 1. Next day (2026-12-03 07:30 JST = 2026-12-02T22:30:00Z):
+    // Even without opening the app, uncompleted carry-over tasks (ゴミ出し & 書類提出) still notify!
+    const rCarryNextDay = await handleScheduled(
+      env,
+      new Date('2026-12-02T22:30:00Z'),
+      pushFetch,
+    );
+    expect(rCarryNextDay).toMatchObject({
+      sent: true,
+      todayJst: '2026-12-03',
+      currentSlot: '07:30',
+      message: '今日は『ゴミ出し』『書類提出』の日です',
+    });
+
+    // Verify High Urgency header for reliable delivery under Android Doze / idle background
+    const [, firstPushInit] = pushFetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect((firstPushInit.headers as Record<string, string>).Urgency).toBe('high');
+
+    // 2. 200 days later (2027-06-20 07:30 JST = 2027-06-19T22:30:00Z), far beyond 60-day precompute window:
+    // Notifications STILL fire live from task definitions!
+    const rFarFuture = await handleScheduled(
+      env,
+      new Date('2027-06-19T22:30:00Z'),
+      pushFetch,
+    );
+    expect(rFarFuture).toMatchObject({
+      sent: true,
+      todayJst: '2027-06-20',
+      currentSlot: '07:30',
+    });
+    expect(rFarFuture.message).toContain('『ゴミ出し』');
+    expect(rFarFuture.message).toContain('『書類提出』');
+    expect(rFarFuture.message).not.toContain('完了済み予定');
+    expect(rFarFuture.message).not.toContain('ミュートタスク');
+
+    // 3. /status diagnostic endpoint reports dynamicSchedule, subscriptions, and lastCronStatus
+    const statusResult = await fetchWorkerStatus(settings, (async (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ) => worker.fetch(new Request(input, init), env)) as typeof fetch);
+    expect(statusResult).toMatchObject({
+      ok: true,
+      legacyWorker: false,
+      dynamicSchedule: true,
+      enabled: true,
+      subscriptionCount: 1,
+      taskCount: allTasks.length,
+      lastCronStatus: {
+        ok: true,
+        todayJst: '2027-06-20',
+        slot: '07:30',
+        sentCount: 1,
+      },
+    });
   });
 });

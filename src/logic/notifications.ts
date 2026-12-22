@@ -1,4 +1,14 @@
-import type { DateString, Settings, Task } from '../types/domain';
+import type {
+  AppIconId,
+  DateString,
+  MissedMode,
+  PeriodUnit,
+  ScheduleSegment,
+  Settings,
+  Task,
+  TaskKind,
+  TaskMove,
+} from '../types/domain';
 import { addDays } from './dateUtils';
 import { isSingleTask } from './frequency';
 import { getScheduledDates } from './scheduler';
@@ -16,16 +26,57 @@ export const DEFAULT_REMIND_TIME_SUGGESTIONS = [
 
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
+/** Minimal task snapshot sent to Worker for live indefinite schedule & carry-over calculation */
+export interface SyncTaskSnapshot {
+  id: string;
+  name: string;
+  kind?: TaskKind;
+  count: number;
+  periodLength: number;
+  periodUnit: PeriodUnit;
+  schedules: ScheduleSegment[];
+  endDate: DateString | null;
+  skipDates: DateString[];
+  moves: TaskMove[];
+  doneDates: DateString[];
+  missedMode: MissedMode;
+  notifyEnabled?: boolean;
+  notifyTime?: string | null;
+}
+
 export interface NotificationSyncPayload {
   enabled: boolean;
   notifyTime: string;
+  remindTimes: string[];
+  appIcon: AppIconId;
   timezone: 'Asia/Tokyo';
   ntfyTopic: string;
+  /** Task definitions for live indefinite calculation on Worker (including daily carry-over) */
+  tasks: SyncTaskSnapshot[];
   /** Legacy map of YYYY-MM-DD -> summary notification text (default notifyTime tasks) */
   days: Record<DateString, string>;
-  /** Per-date, per-15min-slot map: slots[YYYY-MM-DD][HH:MM] = notification text */
+  /** Fallback 60-day precomputed per-date, per-15min-slot map for older Workers */
   slots: Record<DateString, Record<string, string>>;
   updatedAt: string;
+}
+
+export function toSyncTaskSnapshot(task: Task): SyncTaskSnapshot {
+  return {
+    id: task.id,
+    name: task.name,
+    ...(task.kind !== undefined ? { kind: task.kind } : {}),
+    count: task.count,
+    periodLength: task.periodLength,
+    periodUnit: task.periodUnit,
+    schedules: task.schedules.map((s) => ({ ...s })),
+    endDate: task.endDate,
+    skipDates: [...task.skipDates],
+    moves: task.moves.map((m) => ({ ...m })),
+    doneDates: [...task.doneDates],
+    missedMode: task.missedMode,
+    ...(task.notifyEnabled !== undefined ? { notifyEnabled: task.notifyEnabled } : {}),
+    ...(task.notifyTime !== undefined ? { notifyTime: task.notifyTime } : {}),
+  };
 }
 
 export function isValidNotifyTime(value: unknown): value is string {
@@ -331,12 +382,13 @@ export function buildNotificationSyncPayload(
   updatedAt: string = new Date().toISOString(),
   horizonDays: number = NOTIFICATION_HORIZON_DAYS,
 ): NotificationSyncPayload {
+  const normalizedRemindTimes = normalizeRemindTimes(settings.remindTimes);
   const slots = buildNotificationSlotsMap(
     tasks,
     settings.notifyTime,
     today,
     horizonDays,
-    settings.remindTimes ?? [],
+    normalizedRemindTimes,
   );
 
   // Backward-compatible `days` map for tasks scheduled on the global default notifyTime
@@ -351,8 +403,11 @@ export function buildNotificationSyncPayload(
   return {
     enabled: settings.notifyEnabled,
     notifyTime: settings.notifyTime,
+    remindTimes: normalizedRemindTimes,
+    appIcon: settings.appIcon ?? 'classic',
     timezone: 'Asia/Tokyo',
     ntfyTopic: settings.ntfyTopic.trim(),
+    tasks: tasks.map(toSyncTaskSnapshot),
     days,
     slots,
     updatedAt,
